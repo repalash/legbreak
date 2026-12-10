@@ -114,6 +114,9 @@ struct ClipCommands: Commands {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if Snapshots.isActive { Snapshots.run(); return }
+        #endif
         if Notifier.available {
             UNUserNotificationCenter.current().delegate = self
             Notifier.requestPermission()

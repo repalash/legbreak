@@ -33,6 +33,9 @@ struct EditorView: View {
         .onAppear {
             playback.range = { [job] in job.trimStart...max(job.trimStart, job.trimEnd ?? job.media.duration ?? .infinity) }
             if job.inputExists { playback.load(job.input) }
+            #if DEBUG
+            if Snapshots.isActive { playback.seek(Snapshots.playhead) }
+            #endif
         }
         .onDisappear { playback.unload() }
     }
@@ -103,6 +106,7 @@ struct EditorView: View {
         ZStack {
             if job.inputExists {
                 PlayerView(player: playback.player, onKey: handleKey)
+                    .overlay { snapshotPoster }
                     .overlay {
                         if !playback.isPlaying && duration > 0 {
                             Image(systemName: "play.fill")
@@ -128,6 +132,13 @@ struct EditorView: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var snapshotPoster: some View {
+        #if DEBUG
+        if Snapshots.isActive { SnapshotPoster(url: job.input, time: playback.current) }
+        #endif
     }
 
     private func handleKey(_ key: PlayerView.PlayerKey) {
