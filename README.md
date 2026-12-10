@@ -14,7 +14,10 @@ pick a preset and press Convert. The queue does the rest.
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-orange?logo=swift)
 
-<img src="docs/screenshots/full.png" alt="Legbreak in the full layout: the queue in the sidebar, the video with a yellow trim frame over a filmstrip, and every setting in the inspector">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/full-dark.png">
+  <img src="docs/screenshots/full.png" alt="Legbreak in the full layout: the queue in the sidebar, the video with a yellow trim frame over a filmstrip, and every setting in the inspector">
+</picture>
 
 </div>
 
@@ -44,14 +47,13 @@ Everything for a quick job in one window: the settings beside the video, the que
 command underneath.
 
 <p align="center">
-<img src="docs/screenshots/compact.png" width="720" alt="Legbreak in the compact layout: the queue as chips along the top, settings beside the video, the trim timeline and the editable FFmpeg command">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compact-dark.png">
+  <img src="docs/screenshots/compact.png" width="720" alt="Legbreak in the compact layout: the queue as chips along the top, settings beside the video, the trim timeline and the editable FFmpeg command">
+</picture>
 </p>
 
-## Dark mode
-
-<p align="center">
-<img src="docs/screenshots/full-dark.png" alt="Legbreak in dark mode">
-</p>
+Legbreak follows the system appearance; the screenshots here follow your GitHub theme.
 
 ## Install
 
