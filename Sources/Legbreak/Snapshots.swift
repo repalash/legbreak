@@ -95,8 +95,7 @@ enum Snapshots {
         window.contentViewController = controller
         window.toolbarStyle = .unified
         window.setContentSize(size)
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        pretendActive()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -114,6 +113,17 @@ enum Snapshots {
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
         window.orderOut(nil)
         window.contentViewController = nil
+    }
+
+    /// Controls draw in their inactive style unless the app is frontmost, which a snapshot run never is.
+    private static var swizzled = false
+    private static func pretendActive() {
+        guard !swizzled, let method = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive))
+        else { return }
+        swizzled = true
+        let block: @convention(block) (NSApplication) -> Bool = { _ in true }
+        method_setImplementation(method, imp_implementationWithBlock(block))
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
     }
 
     private static func waitUntil(_ condition: () -> Bool) async {
