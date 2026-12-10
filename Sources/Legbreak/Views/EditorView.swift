@@ -7,6 +7,7 @@ struct EditorView: View {
     @Environment(AppStore.self) private var store
     @Bindable var job: Job
     @Binding var showInspector: Bool
+    var compact = false
 
     @State private var playback = Playback()
 
@@ -15,6 +16,30 @@ struct EditorView: View {
     private var isTrimmed: Bool { job.trimStart > 0 || job.trimEnd != nil }
 
     var body: some View {
+        Group {
+            if compact { compactBody } else { fullBody }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ActionBar(job: job)
+        }
+        .navigationTitle(job.name)
+        .navigationSubtitle(infoLine)
+        .focusedSceneValue(\.editor, EditorActions(
+            togglePlay: playback.togglePlay,
+            markIn: { startBinding.wrappedValue = playback.current },
+            markOut: { endBinding.wrappedValue = playback.current },
+            resetTrim: { job.trimStart = 0; job.trimEnd = nil },
+            isTrimmed: isTrimmed))
+        .onAppear {
+            playback.range = { [job] in job.trimStart...max(job.trimStart, job.trimEnd ?? job.media.duration ?? .infinity) }
+            if job.inputExists { playback.load(job.input) }
+        }
+        .onDisappear { playback.unload() }
+    }
+
+    // MARK: Layouts
+
+    private var fullBody: some View {
         VStack(spacing: 0) {
             preview
                 .padding([.horizontal, .top], 20)
@@ -28,40 +53,43 @@ struct EditorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            ActionBar(job: job)
-        }
-        .navigationTitle(job.name)
-        .navigationSubtitle(infoLine)
         .inspector(isPresented: $showInspector) {
             InspectorView(job: job)
                 .inspectorColumnWidth(min: 290, ideal: 320, max: 420)
         }
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { store.enqueueAllReady() } label: {
-                    Label("Convert All", systemImage: "play.square.stack")
-                }
-                .help("Convert every video that's waiting (⇧⌘↩)")
-                .disabled(store.readyCount == 0)
-
+            ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: {
                     Label("Inspector", systemImage: "sidebar.trailing")
                 }
                 .help(showInspector ? "Hide the settings (⌃⌘I)" : "Show the settings (⌃⌘I)")
             }
         }
-        .focusedSceneValue(\.editor, EditorActions(
-            togglePlay: playback.togglePlay,
-            markIn: { startBinding.wrappedValue = playback.current },
-            markOut: { endBinding.wrappedValue = playback.current },
-            resetTrim: { job.trimStart = 0; job.trimEnd = nil },
-            isTrimmed: isTrimmed))
-        .onAppear {
-            playback.range = { [job] in job.trimStart...max(job.trimStart, job.trimEnd ?? job.media.duration ?? .infinity) }
-            if job.inputExists { playback.load(job.input) }
+    }
+
+    /// Everything in one column: settings beside the video, trim below, the command at the bottom.
+    private var compactBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 20) {
+                    preview
+                        .frame(maxWidth: .infinity, maxHeight: 300)
+                        .layoutPriority(1)
+                    CompactSettings(job: job)
+                        .frame(width: 330)
+                        .disabled(job.isActive)
+                }
+                if duration > 0 {
+                    transport
+                        .disabled(job.isActive)
+                }
+                CommandDisclosure(job: job)
+                    .disabled(job.isActive)
+            }
+            .padding(20)
         }
-        .onDisappear { playback.unload() }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     // MARK: Preview
@@ -199,7 +227,6 @@ struct EditorView: View {
 struct ActionBar: View {
     @Environment(AppStore.self) private var store
     let job: Job
-    @State private var confirmTrash = false
     @State private var showDetails = false
 
     var body: some View {
@@ -214,14 +241,6 @@ struct ActionBar: View {
         .frame(minHeight: 56)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-        .confirmationDialog("Move “\(job.name)” to the Trash?", isPresented: $confirmTrash, titleVisibility: .visible) {
-            Button("Move to Trash", role: .destructive) { store.trashOriginal(job) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(job.status == .done
-                 ? "The converted copy is kept. You can put the original back from the Trash."
-                 : "It hasn't been converted yet. You can put it back from the Trash.")
-        }
     }
 
     // MARK: Status
@@ -352,6 +371,12 @@ struct ActionBar: View {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
                     }
                 }
+                if job.inputExists {
+                    Button(role: .destructive) { store.requestTrash(job) } label: {
+                        Label("Trash Original", systemImage: "trash")
+                    }
+                    .help("Move the original to the Trash without converting it (⌘⌫)")
+                }
                 Button(job.status == .failed ? "Try Again" : "Convert") { store.enqueue(job) }
                     .buttonStyle(.borderedProminent)
                     .disabled(!job.canConvert)
@@ -374,7 +399,7 @@ struct ActionBar: View {
             if job.inputExists {
                 Button("Show Original in Finder") { NSWorkspace.shared.activateFileViewerSelecting([job.input]) }
                 Divider()
-                Button("Move Original to Trash…", role: .destructive) { confirmTrash = true }
+                Button("Move Original to Trash…", role: .destructive) { store.requestTrash(job) }
             }
         } label: {
             Image(systemName: "ellipsis.circle")

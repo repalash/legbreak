@@ -5,9 +5,54 @@ import LegbreakCore
 struct ContentView: View {
     @Environment(AppStore.self) private var store
     @AppStorage("showInspector") private var showInspector = true
+    @AppStorage("compactLayout") private var compact = false
+    @AppStorage("skipTrashConfirmation") private var skipTrashConfirmation = false
     @State private var dropTargeted = false
 
     var body: some View {
+        @Bindable var store = store
+        Group {
+            if compact { compactLayout } else { fullLayout }
+        }
+        .frame(minWidth: compact ? 760 : 900, minHeight: compact ? 520 : 560)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { compact.toggle() } label: {
+                    Label(compact ? "Full Layout" : "Compact Layout",
+                          systemImage: compact ? "rectangle.split.3x1" : "rectangle.compress.vertical")
+                }
+                .help(compact ? "Switch to the full layout with sidebar and inspector (⌘2)"
+                              : "Switch to the compact layout (⌘1)")
+            }
+        }
+        .onChange(of: compact) { _, isCompact in WindowSizer.resize(compact: isCompact) }
+        .dropDestination(for: URL.self) { urls, _ in
+            store.add(urls)
+            return !urls.isEmpty
+        } isTargeted: { targeted in
+            withAnimation(.easeOut(duration: 0.15)) { dropTargeted = targeted }
+        }
+        .overlay {
+            if dropTargeted { DropHighlight() }
+        }
+        .confirmationDialog(trashTitle, isPresented: Binding(get: { store.pendingTrash != nil },
+                                                             set: { if !$0 { store.pendingTrash = nil } }),
+                            titleVisibility: .visible, presenting: store.pendingTrash) { job in
+            Button("Move to Trash", role: .destructive) { store.confirmTrash(job) }
+            Button("Cancel", role: .cancel) {}
+        } message: { job in
+            Text(job.status == .done
+                 ? "The converted copy is kept. You can put the original back from the Trash."
+                 : "It hasn't been converted, and it leaves the list. You can put it back from the Trash.")
+        }
+        .dialogSuppressionToggle("Don't ask again", isSuppressed: $skipTrashConfirmation)
+    }
+
+    private var trashTitle: String {
+        "Move “\(store.pendingTrash?.name ?? "")” to the Trash?"
+    }
+
+    private var fullLayout: some View {
         NavigationSplitView {
             QueueSidebar()
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
@@ -21,15 +66,53 @@ struct ContentView: View {
                     .navigationSubtitle(store.jobs.isEmpty ? "" : "\(store.jobs.count) video\(store.jobs.count == 1 ? "" : "s")")
             }
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            store.add(urls)
-            return !urls.isEmpty
-        } isTargeted: { targeted in
-            withAnimation(.easeOut(duration: 0.15)) { dropTargeted = targeted }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { store.enqueueAllReady() } label: {
+                    Label("Convert All", systemImage: "play.square.stack")
+                }
+                .help("Convert every video that's waiting (⇧⌘↩)")
+                .disabled(store.readyCount == 0)
+            }
         }
-        .overlay {
-            if dropTargeted { DropHighlight() }
+    }
+
+    private var compactLayout: some View {
+        VStack(spacing: 0) {
+            if !store.jobs.isEmpty { QueueStrip() }
+            if let job = store.selectedJob {
+                EditorView(job: job, showInspector: $showInspector, compact: true)
+                    .id(job.id)
+            } else {
+                EmptyDetail()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("Legbreak")
+            }
         }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { store.openPanel() } label: { Label("Add Videos", systemImage: "plus") }
+                    .help("Add videos (⌘O)")
+            }
+        }
+    }
+}
+
+/// Gives the window a size that suits the layout when switching.
+enum WindowSizer {
+    @MainActor
+    static func resize(compact: Bool) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+        let size = compact ? NSSize(width: 840, height: 720) : NSSize(width: 1240, height: 800)
+        var frame = window.frame
+        let top = frame.maxY
+        frame.size = size
+        frame.origin.y = top - size.height
+        if let screen = window.screen?.visibleFrame {
+            frame.origin.x = min(max(frame.origin.x, screen.minX), screen.maxX - size.width)
+            frame.origin.y = max(frame.origin.y, screen.minY)
+        }
+        window.setFrame(frame, display: true, animate: true)
     }
 }
 
@@ -37,7 +120,6 @@ struct ContentView: View {
 
 struct QueueSidebar: View {
     @Environment(AppStore.self) private var store
-    @State private var pendingTrash: Job?
 
     var body: some View {
         @Bindable var store = store
@@ -47,7 +129,7 @@ struct QueueSidebar: View {
                     ForEach(store.jobs) { job in
                         JobRow(job: job)
                             .tag(job.id)
-                            .contextMenu { menu(for: job) }
+                            .contextMenu { JobMenu(job: job) }
                     }
                 }
             }
@@ -71,14 +153,6 @@ struct QueueSidebar: View {
                 Button { store.openPanel() } label: { Label("Add Videos", systemImage: "plus") }
                     .help("Add videos (⌘O)")
             }
-        }
-        .confirmationDialog("Move “\(pendingTrash?.name ?? "")” to the Trash?",
-                            isPresented: Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } }),
-                            titleVisibility: .visible, presenting: pendingTrash) { job in
-            Button("Move to Trash", role: .destructive) { store.trashOriginal(job) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("You can put it back from the Trash.")
         }
     }
 
@@ -107,28 +181,6 @@ struct QueueSidebar: View {
         return "\(store.jobs.count) video\(store.jobs.count == 1 ? "" : "s")"
     }
 
-    @ViewBuilder
-    private func menu(for job: Job) -> some View {
-        if job.isActive {
-            Button("Cancel") { store.cancel(job) }
-        } else if job.inputExists {
-            Button(job.status == .done ? "Convert Again" : "Convert") { store.enqueue(job) }
-        }
-        if let out = job.output {
-            Divider()
-            Button("Open Result") { NSWorkspace.shared.open(out) }
-            Button("Show Result in Finder") { NSWorkspace.shared.activateFileViewerSelecting([out]) }
-        }
-        if job.inputExists {
-            Divider()
-            Button("Show Original in Finder") { NSWorkspace.shared.activateFileViewerSelecting([job.input]) }
-            if !job.isActive {
-                Button("Move Original to Trash…") { pendingTrash = job }
-            }
-        }
-        Divider()
-        Button("Remove from List") { store.remove(job) }
-    }
 }
 
 struct JobRow: View {

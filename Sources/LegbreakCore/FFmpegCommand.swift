@@ -175,17 +175,37 @@ public enum FFmpegCommand {
         let folder = s.outputFolder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
             ?? input.deletingLastPathComponent()
         let base = input.deletingPathExtension().lastPathComponent + s.suffix
-        let ext = s.format.rawValue
-        var candidate = folder.appendingPathComponent(base).appendingPathExtension(ext)
-        var n = 2
+        return uniqueURL(folder.appendingPathComponent(base).appendingPathExtension(s.format.rawValue), avoiding: input)
+    }
+
+    /// `url`, or "name 2.ext", "name 3.ext"… so an existing file (or the source) is never overwritten.
+    public static func uniqueURL(_ url: URL, avoiding source: URL? = nil) -> URL {
+        let folder = url.deletingLastPathComponent()
+        let base = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
         // Compare case-insensitively so "Clip.MOV" -> "Clip.mov" never lands on the source
-        let source = input.standardizedFileURL.path.lowercased()
+        let sourcePath = source?.standardizedFileURL.path.lowercased()
+        var candidate = url
+        var n = 2
         while FileManager.default.fileExists(atPath: candidate.path)
-                || candidate.standardizedFileURL.path.lowercased() == source {
-            candidate = folder.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext)
+                || candidate.standardizedFileURL.path.lowercased() == sourcePath {
+            candidate = folder.appendingPathComponent("\(base) \(n)")
+            if !ext.isEmpty { candidate = candidate.appendingPathExtension(ext) }
             n += 1
         }
         return candidate
+    }
+
+    /// Reads a command edited by hand ("ffmpeg -i in.mov … out.mp4") into FFmpeg's arguments and its output file.
+    /// The leading `ffmpeg` and backslash line breaks are optional. Returns nil when it can't be run.
+    public static func parseCommand(_ command: String) -> (arguments: [String], output: URL)? {
+        let joined = command.replacingOccurrences(of: "\\\n", with: " ")
+        var args = splitArgs(joined)
+        if let first = args.first, first == "ffmpeg" || first.hasSuffix("/ffmpeg") { args.removeFirst() }
+        guard args.count >= 3, args.contains("-i"), let last = args.last, !last.hasPrefix("-") else { return nil }
+        let output = URL(fileURLWithPath: (last as NSString).expandingTildeInPath)
+        args.removeLast()
+        return (args, output)
     }
 
     /// Splits "-tune film -metadata title='My clip'" into arguments, honouring quotes.

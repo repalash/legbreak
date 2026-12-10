@@ -24,6 +24,7 @@ final class Job: Identifiable {
     var details: String?        // FFmpeg's own words, behind the Details button
     var needsAccess = false     // offer the Privacy Settings shortcut
     var startedAt: Date?        // for the time-left estimate
+    var customCommand: String?  // the FFmpeg command edited by hand; nil = made from the settings
     var inputExists: Bool       // kept up to date so the window reacts when the file disappears
     @ObservationIgnored var cancelRequested = false
 
@@ -63,7 +64,14 @@ final class Job: Identifiable {
         return ratio < 1 ? "\(pct)% smaller" : "\(pct)% larger"
     }
 
-    var canConvert: Bool { inputExists && !isActive && FFmpegCommand.blockingProblem(spec) == nil }
+    var canConvert: Bool {
+        guard inputExists, !isActive else { return false }
+        if let customCommand { return FFmpegCommand.parseCommand(customCommand) != nil }
+        return FFmpegCommand.blockingProblem(spec) == nil
+    }
+
+    /// The command that will run: the hand-edited one, or the one made from the settings.
+    var commandLine: String { customCommand ?? FFmpegCommand.commandLine(spec) }
 
     var spec: JobSpec {
         JobSpec(input: input, output: FFmpegCommand.outputURL(for: input, settings: settings),
@@ -216,6 +224,8 @@ final class AppStore {
     var jobs: [Job] = []
     var selection: Job.ID?
     var presets: [Preset] = []
+    /// A video whose original is about to be moved to the Trash; the window asks first.
+    var pendingTrash: Job?
 
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var runningPartial: URL?
@@ -420,6 +430,34 @@ final class AppStore {
         job.message = note
     }
 
+    /// Asks before moving the original to the Trash, unless the user turned that question off.
+    func requestTrash(_ job: Job) {
+        guard !job.isActive, job.inputExists else { return }
+        if UserDefaults.standard.bool(forKey: "skipTrashConfirmation") { confirmTrash(job) } else { pendingTrash = job }
+    }
+
+    /// Moves the original to the Trash. A video that wasn't converted has nothing left to show, so it leaves the list.
+    func confirmTrash(_ job: Job) {
+        if job.status == .done {
+            trashOriginal(job)
+        } else {
+            discard(job)
+        }
+    }
+
+    /// Moves the original to the Trash without converting it, and removes it from the list.
+    func discard(_ job: Job) {
+        guard !job.isActive else { return }
+        let index = jobs.firstIndex { $0.id == job.id } ?? 0
+        let note = trashInput(job)
+        guard !job.inputExists else {
+            job.message = note
+            return
+        }
+        jobs.removeAll { $0.id == job.id }
+        if selection == job.id, !jobs.isEmpty { selection = jobs[min(index, jobs.count - 1)].id }
+    }
+
     func apply(_ settings: ConversionSettings, presetID: UUID?, toReadyExcept job: Job) {
         for other in jobs where other.status == .ready && other.id != job.id {
             other.settings = settings
@@ -437,8 +475,9 @@ final class AppStore {
 
     func remove(_ job: Job) {
         cancel(job)
+        let index = jobs.firstIndex { $0.id == job.id } ?? 0
         jobs.removeAll { $0.id == job.id }
-        if selection == job.id { selection = jobs.first?.id }
+        if selection == job.id { selection = jobs.isEmpty ? nil : jobs[min(index, jobs.count - 1)].id }
     }
 
     func clearFinished() {
@@ -467,6 +506,15 @@ final class AppStore {
             startNext(); return
         }
         var spec = job.spec
+        var custom: [String]?
+        if let text = job.customCommand {
+            guard let parsed = FFmpegCommand.parseCommand(text) else {
+                fail(job, "The edited FFmpeg command needs an input (-i) and an output file at the end.")
+                startNext(); return
+            }
+            custom = parsed.arguments
+            spec.output = parsed.output
+        }
         let final = spec.output
         let folder = final.deletingLastPathComponent()
         do {
@@ -485,7 +533,13 @@ final class AppStore {
 
         let p = Process()
         p.executableURL = ffmpeg
-        p.arguments = FFmpegCommand.arguments(spec)
+        if let custom {
+            // The edited command, plus what the app needs: progress output and the temporary file name
+            p.arguments = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
+                + custom + [partial.path]
+        } else {
+            p.arguments = FFmpegCommand.arguments(spec)
+        }
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardError = err
@@ -544,8 +598,7 @@ final class AppStore {
             job.message = "Cancelled"
         } else if code == 0, fm.fileExists(atPath: partial.path) {
             // Something may have claimed the name while we were converting
-            let dest = fm.fileExists(atPath: final.path)
-                ? FFmpegCommand.outputURL(for: job.input, settings: job.settings) : final
+            let dest = FFmpegCommand.uniqueURL(final, avoiding: job.input)
             do {
                 try fm.moveItem(at: partial, to: dest)
                 if let date = try? job.input.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {

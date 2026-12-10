@@ -10,7 +10,6 @@ struct LegbreakApp: App {
         Window("Legbreak", id: "main") {
             ContentView()
                 .environment(store)
-                .frame(minWidth: 900, minHeight: 560)
         }
         .defaultSize(width: 1240, height: 800)
         .commands {
@@ -49,11 +48,21 @@ extension FocusedValues {
 struct ClipCommands: Commands {
     let store: AppStore
     @FocusedValue(\.editor) private var editor
+    @AppStorage("compactLayout") private var compact = false
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Add Videos…") { store.openPanel() }
                 .keyboardShortcut("o")
+        }
+
+        CommandGroup(before: .sidebar) {
+            Picker("Layout", selection: $compact) {
+                Text("Compact Layout").tag(true).keyboardShortcut("1", modifiers: .command)
+                Text("Full Layout").tag(false).keyboardShortcut("2", modifiers: .command)
+            }
+            .pickerStyle(.inline)
+            Divider()
         }
 
         CommandMenu("Clip") {
@@ -80,6 +89,9 @@ struct ClipCommands: Commands {
             Button("Cancel") { if let job = store.selectedJob { store.cancel(job) } }
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(store.selectedJob?.isActive != true)
+            Button("Move Original to Trash…") { if let job = store.selectedJob { store.requestTrash(job) } }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(store.selectedJob.map { $0.isActive || !$0.inputExists } ?? true)
             Divider()
             Button("Show Result in Finder") {
                 if let out = store.selectedJob?.output { NSWorkspace.shared.activateFileViewerSelecting([out]) }

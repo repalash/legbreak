@@ -6,15 +6,10 @@ struct InspectorView: View {
     @Environment(AppStore.self) private var store
     @Bindable var job: Job
 
-    @State private var namingPreset = false
-    @State private var newPresetName = ""
-    @State private var showCommand = false
 
     private var gif: Bool { job.settings.format == .gif }
     private var copy: Bool { FFmpegCommand.isCopy(job.settings) }
     private var currentPreset: Preset? { store.preset(job.presetID) }
-    private static let speeds: [Double] = [1, 1.5, 2, 4]
-    private static let chooseFolderTag = "\u{1}choose"
 
     var body: some View {
         Form {
@@ -26,62 +21,19 @@ struct InspectorView: View {
         }
         .formStyle(.grouped)
         .disabled(job.isActive)
-        .sheet(isPresented: $namingPreset) { presetNameSheet }
     }
 
     // MARK: Preset
 
     private var presetSection: some View {
         Section {
-            Picker("Preset", selection: Binding(
-                get: { job.presetID },
-                set: { id in
-                    job.presetID = id
-                    if let p = store.preset(id) { job.settings = p.settings }
-                })) {
-                ForEach(store.presets) { Text($0.name).tag(Optional($0.id)) }
-                if job.presetID == nil {
-                    Divider()
-                    Text("Custom").tag(UUID?.none)
-                }
-            }
-
-            if let p = currentPreset, p.settings != job.settings {
-                HStack(spacing: 6) {
-                    Circle().fill(.orange).frame(width: 6, height: 6)
-                    Text("Edited")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Revert") { withAnimation { job.settings = p.settings } }
-                    Button("Update Preset") { store.updatePreset(p.id, settings: job.settings) }
-                        .help("Save these settings into “\(p.name)”")
-                }
-                .controlSize(.small)
-            }
+            PresetPicker(job: job)
+            PresetEditedRow(job: job)
         } header: {
             HStack {
                 Text("Preset")
                 Spacer()
-                Menu {
-                    Button("Save as New Preset…") {
-                        newPresetName = ""
-                        namingPreset = true
-                    }
-                    if let p = currentPreset {
-                        Button("Update “\(p.name)”") { store.updatePreset(p.id, settings: job.settings) }
-                            .disabled(p.settings == job.settings)
-                        Divider()
-                        Button("Delete “\(p.name)”", role: .destructive) { store.deletePreset(p.id) }
-                    }
-                    Divider()
-                    SettingsLink { Text("Manage Presets…") }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Save, update or delete presets")
+                PresetMenu(job: job)
             }
         }
     }
@@ -90,24 +42,7 @@ struct InspectorView: View {
 
     private var editSection: some View {
         Section("Edit") {
-            LabeledContent("Speed") {
-                HStack(spacing: 6) {
-                    Picker("Speed", selection: $job.settings.speed) {
-                        ForEach(Self.speeds, id: \.self) { Text(FFmpegCommand.num($0) + "×").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    TextField("Custom speed", value: Binding(get: { job.settings.speed },
-                                                             set: { job.settings.speed = min(100, max(0.1, $0)) }),
-                              format: .number.precision(.fractionLength(0...2)))
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 40)
-                        .help("Any speed from 0.1× to 100×")
-                }
-            }
-            .disabled(copy)
+            LabeledContent("Speed") { SpeedControl(job: job) }
 
             Toggle(isOn: $job.settings.removeAudio) {
                 Text("Remove Audio")
@@ -235,22 +170,7 @@ struct InspectorView: View {
 
     private var saveSection: some View {
         Section("Save") {
-            Picker("Folder", selection: Binding(
-                get: { job.settings.outputFolder ?? "" },
-                set: { value in
-                    if value == Self.chooseFolderTag {
-                        DispatchQueue.main.async(execute: chooseFolder)
-                    } else {
-                        job.settings.outputFolder = value.isEmpty ? nil : value
-                    }
-                })) {
-                folderLabel(nil).tag("")
-                if let custom = job.settings.outputFolder {
-                    folderLabel(custom).tag(custom)
-                }
-                Divider()
-                Text("Choose…").tag(Self.chooseFolderTag)
-            }
+            FolderPicker(job: job)
 
             TextField("Add to Name", text: $job.settings.suffix, prompt: Text("e.g. (2x)"))
 
@@ -261,28 +181,6 @@ struct InspectorView: View {
         }
     }
 
-    private func folderLabel(_ path: String?) -> some View {
-        let shown = path ?? job.input.deletingLastPathComponent().path
-        let icon = NSWorkspace.shared.icon(forFile: (shown as NSString).expandingTildeInPath)
-        icon.size = NSSize(width: 16, height: 16)
-        let name = FileManager.default.displayName(atPath: (shown as NSString).expandingTildeInPath)
-        return Label {
-            Text(path == nil ? "Same as Original (\(name))" : name)
-        } icon: {
-            Image(nsImage: icon)
-        }
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Choose"
-        panel.message = "Choose where converted videos are saved"
-        if panel.runModal() == .OK, let url = panel.url { job.settings.outputFolder = url.path }
-    }
-
     // MARK: Advanced
 
     private var advancedSection: some View {
@@ -290,79 +188,16 @@ struct InspectorView: View {
             TextField("Extra Options", text: $job.settings.extraArgs, prompt: Text("-tune animation"))
                 .font(.system(.body, design: .monospaced))
                 .help("Extra FFmpeg options, added just before the output file. Saved with presets.")
-            LabeledContent("FFmpeg Command") {
-                Button("Show…") { showCommand.toggle() }
-                    .popover(isPresented: $showCommand, arrowEdge: .leading) { commandPopover }
-            }
+            CommandEditor(job: job)
         } header: {
             Text("Advanced")
+        } footer: {
+            Text("The command is updated as you change settings. Copy it to run in Terminal, or edit it here.")
+                .foregroundStyle(.secondary)
         }
-    }
-
-    private var commandPopover: some View {
-        let command = FFmpegCommand.commandLine(job.spec)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("FFmpeg Command").font(.headline)
-            ScrollView {
-                Text(command)
-                    .font(.system(size: 11, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-            }
-            .frame(maxHeight: 180)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-            HStack {
-                Text("Paste it into Terminal to run it yourself.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                    showCommand = false
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(14)
-        .frame(width: 460)
     }
 
     // MARK: Helpers
-
-    private var presetNameSheet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Save as New Preset").font(.headline)
-                Text("Saves everything except the trim, including the save folder and name.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            TextField("Name", text: $newPresetName, prompt: Text("e.g. Tutorial at 1.5×"))
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(savePreset)
-            HStack {
-                Spacer()
-                Button("Cancel") { namingPreset = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save", action: savePreset)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 360)
-    }
-
-    private func savePreset() {
-        let name = newPresetName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        job.presetID = store.addPreset(name: name, settings: job.settings).id
-        namingPreset = false
-    }
 
     private var originalSizeLabel: String {
         if let w = job.media.width, let h = job.media.height { return "Original (\(w)×\(h))" }

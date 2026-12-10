@@ -103,6 +103,40 @@ final class FFmpegCommandTests: XCTestCase {
     }
 }
 
+final class CustomCommandTests: XCTestCase {
+    func testParsesGeneratedCommand() throws {
+        var settings = ConversionSettings(); settings.speed = 2
+        let spec = JobSpec(input: URL(fileURLWithPath: "/in/My Clip.mov"), output: URL(fileURLWithPath: "/out/My Clip.mp4"),
+                           settings: settings, media: MediaInfo(duration: 4, frameRate: 30, audioIsAAC: true))
+        let parsed = try XCTUnwrap(FFmpegCommand.parseCommand(FFmpegCommand.commandLine(spec)))
+        XCTAssertEqual(parsed.output.path, "/out/My Clip.mp4")
+        XCTAssertEqual(parsed.arguments, Array(FFmpegCommand.arguments(spec, progress: false).dropLast()))
+    }
+
+    func testAcceptsLineBreaksAndNoFFmpegPrefix() throws {
+        let parsed = try XCTUnwrap(FFmpegCommand.parseCommand("-ss 2 -i \"/a b/in.mov\" \\\n  -c:v libx264 ~/out.mp4"))
+        XCTAssertEqual(parsed.arguments, ["-ss", "2", "-i", "/a b/in.mov", "-c:v", "libx264"])
+        XCTAssertTrue(parsed.output.path.hasSuffix("/out.mp4") && !parsed.output.path.contains("~"))
+    }
+
+    func testRejectsUnrunnableCommands() {
+        XCTAssertNil(FFmpegCommand.parseCommand(""))
+        XCTAssertNil(FFmpegCommand.parseCommand("ffmpeg -version"))
+        XCTAssertNil(FFmpegCommand.parseCommand("ffmpeg -i in.mov -y"))
+    }
+
+    func testUniqueURL() throws {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("legbreak-u-\(UUID().uuidString)")
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        let a = tmp.appendingPathComponent("a.mp4")
+        XCTAssertEqual(FFmpegCommand.uniqueURL(a), a)
+        fm.createFile(atPath: a.path, contents: Data())
+        XCTAssertEqual(FFmpegCommand.uniqueURL(a).lastPathComponent, "a 2.mp4")
+    }
+}
+
 final class PresetTests: XCTestCase {
     func testPartialSettingsDecode() throws {
         let s = try JSONDecoder().decode(ConversionSettings.self, from: Data(#"{"format":"gif","crf":30}"#.utf8))
