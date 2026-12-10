@@ -19,8 +19,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 bins=()
 for arch in "${archs[@]}"; do
-  swift build -c release --product Legbreak --triple "$arch-apple-macosx14.0"
-  bins+=(".build/$arch-apple-macosx/release/Legbreak")
+  flags=(-c release --product Legbreak --triple "$arch-apple-macosx14.0")
+  swift build "${flags[@]}"
+  bins+=("$(swift build "${flags[@]}" --show-bin-path)/Legbreak")
 done
 lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/Legbreak"
 
