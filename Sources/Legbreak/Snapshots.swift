@@ -88,11 +88,16 @@ enum Snapshots {
         let window = SnapshotWindow(contentRect: NSRect(origin: NSPoint(x: 40, y: 40), size: size),
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                     backing: .buffered, defer: false)
-        let controller = NSHostingController(rootView: ContentView().environment(AppStore.shared))
+        let controller = NSHostingController(rootView: ContentView()
+            .environment(AppStore.shared)
+            .environment(\.controlActiveState, .key))
         controller.sceneBridgingOptions = [.toolbars, .title]
         window.contentViewController = controller
         window.toolbarStyle = .unified
         window.setContentSize(size)
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         window.setContentSize(size)   // switching layouts may have resized it
