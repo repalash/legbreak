@@ -21,9 +21,12 @@ bins=()
 for arch in "${archs[@]}"; do
   flags=(-c release --product Legbreak --triple "$arch-apple-macosx14.0")
   swift build "${flags[@]}"
-  bins+=("$(swift build "${flags[@]}" --show-bin-path)/Legbreak")
+  # Copy it out: some SwiftPM versions use the same folder for every architecture
+  cp "$(swift build "${flags[@]}" --show-bin-path)/Legbreak" "build/Legbreak-$arch"
+  bins+=("build/Legbreak-$arch")
 done
 lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/Legbreak"
+rm "${bins[@]}"
 
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
