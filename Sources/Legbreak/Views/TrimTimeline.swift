@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import LegbreakCore
 
 /// A filmstrip of the video with a yellow trim frame, like QuickTime and Photos.
 /// Drag the handles to trim; click or drag anywhere else to move the playhead.
