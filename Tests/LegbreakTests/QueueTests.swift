@@ -226,6 +226,40 @@ final class QueueTests: XCTestCase {
         store.enqueue(cJob)
         check(cJob.status == .failed && cJob.message?.contains("brew install ffmpeg") == true, "missing FFmpeg explained")
 
+        // 12. A hand-edited command is what runs, still through a temporary file and with progress
+        UserDefaults.standard.set(fakeFFmpeg, forKey: "ffmpegPath")
+        try? "".write(toFile: log, atomically: true, encoding: .utf8)
+        let e = inDir.appendingPathComponent("Edited.mov"); try await makeVideo(e, seconds: 1)
+        store.add([e])
+        let eJob = store.jobs.last!
+        _ = await waitFor("probe") { eJob.media.duration != nil }
+        let customOut = outDir.appendingPathComponent("Hand made.mp4")
+        eJob.customCommand = "ffmpeg -i '\(e.path)' -tune animation '\(customOut.path)'"
+        check(eJob.canConvert, "edited command can run")
+        store.enqueue(eJob)
+        _ = await waitFor("edited done") { eJob.isFinished }
+        let editedLog = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        check(eJob.status == .done && eJob.output?.path == customOut.path, "edited command saved to its own output: \(eJob.output?.path ?? eJob.message ?? "nil")")
+        check(editedLog.contains("-tune animation") && editedLog.contains("-progress pipe:1") && editedLog.contains(".partial-Hand made.mp4"),
+              "edited command ran with progress and a temporary name")
+        eJob.customCommand = "ffmpeg -version"
+        check(!eJob.canConvert, "a command with no input or output can't run")
+
+        // 13. Trash Original without converting: the file goes to the Trash and leaves the list
+        let t = inDir.appendingPathComponent("Retake.mov"); try await makeVideo(t, seconds: 1)
+        store.add([t])
+        let tJob = store.jobs.last!
+        let countBefore = store.jobs.count
+        UserDefaults.standard.set(false, forKey: "skipTrashConfirmation")
+        store.requestTrash(tJob)
+        check(store.pendingTrash === tJob && fm.fileExists(atPath: t.path), "asks before trashing")
+        store.pendingTrash = nil
+        store.confirmTrash(tJob)
+        check(!fm.fileExists(atPath: t.path), "original moved to Trash without converting")
+        check(store.jobs.count == countBefore - 1 && !store.jobs.contains { $0 === tJob }, "trashed video left the list")
+        check(store.selection != tJob.id, "selection moved on")
+        UserDefaults.standard.removeObject(forKey: "skipTrashConfirmation")
+
         try? fm.removeItem(at: root)
     }
 }
