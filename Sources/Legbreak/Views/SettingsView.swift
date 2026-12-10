@@ -234,6 +234,7 @@ struct FFmpegSettings: View {
             } footer: {
                 Text("Legbreak looks in /opt/homebrew/bin, /usr/local/bin, /opt/local/bin and /usr/bin.")
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if found == nil {
@@ -313,6 +314,7 @@ struct AutomationSettings: View {
             } footer: {
                 Text("Turn on “Start converting right away” in General to convert them with no clicks at all.")
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)

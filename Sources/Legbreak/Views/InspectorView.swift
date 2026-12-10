@@ -135,6 +135,7 @@ struct InspectorView: View {
             }
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -195,6 +196,7 @@ struct InspectorView: View {
         } footer: {
             Text("The command is updated as you change settings. Copy it to run in Terminal, or edit it here.")
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
