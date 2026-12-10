@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core and FFmpeg matrix (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - run: swift --version
+      - name: Unit tests
+        run: swift test
+      - name: Run every option combination through real FFmpeg
+        run: |
+          scripts/make-test-clips.sh /tmp/clips
+          swift run -q legbreak-matrix > /tmp/matrix.tsv
+          python3 scripts/run-matrix.py /tmp/matrix.tsv /tmp/clips /tmp/out | tee /tmp/matrix.log
+          grep -q ", 0 failed" /tmp/matrix.log
+
+  app:
+    name: App and tests (macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: swift --version
+      - name: Tests (core, and the queue end to end)
+        run: swift test
+      - name: Build Legbreak.app
+        run: scripts/build.sh
+      - name: Zip
+        run: ditto -c -k --keepParent build/Legbreak.app build/Legbreak.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Legbreak
+          path: build/Legbreak.zip

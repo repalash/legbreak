@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: FFmpeg documentation
+    url: https://ffmpeg.org/ffmpeg.html
+    about: For questions about FFmpeg options themselves.

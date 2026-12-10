@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test
+        run: swift test
+      - name: Build
+        run: VERSION="${GITHUB_REF_NAME#v}" scripts/build.sh
+      - name: Zip
+        run: ditto -c -k --keepParent build/Legbreak.app build/Legbreak.zip
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/Legbreak.zip \
+            --title "Legbreak ${GITHUB_REF_NAME#v}" --generate-notes

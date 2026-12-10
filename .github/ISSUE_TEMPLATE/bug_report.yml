@@ -1,0 +1,34 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: FFmpeg command and details
+      description: Copy the command from the FFmpeg Command panel, and the text behind Details if a conversion failed.
+      render: shell
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 15.2, Apple silicon
+    validations:
+      required: true
+  - type: input
+    id: ffmpeg
+    attributes:
+      label: FFmpeg version
+      description: The first line of `ffmpeg -version`.
+  - type: input
+    id: version
+    attributes:
+      label: Legbreak version
+      description: Legbreak → About Legbreak.
