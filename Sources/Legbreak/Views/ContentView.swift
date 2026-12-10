@@ -240,9 +240,7 @@ struct JobRow: View {
     private var accessory: some View {
         switch job.status {
         case .running:
-            ProgressView(value: job.progress)
-                .progressViewStyle(.circular)
-                .controlSize(.small)
+            ProgressRing(progress: job.progress)
         case .queued:
             Image(systemName: "clock").foregroundStyle(.secondary)
         case .done:
@@ -294,6 +292,24 @@ struct Thumbnail: View {
         guard let result = try? await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)) else { return nil }
         cache.setObject(CGImageBox(result.image), forKey: url as NSURL)
         return result.image
+    }
+}
+
+/// A small determinate progress ring.
+struct ProgressRing: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: max(0.02, progress))
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.2), value: progress)
+        }
+        .frame(width: 15, height: 15)
+        .accessibilityLabel("\(Int(progress * 100)) percent")
     }
 }
 

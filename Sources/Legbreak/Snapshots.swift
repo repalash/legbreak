@@ -74,7 +74,7 @@ enum Snapshots {
             ocean.trimStart = 0.6
             ocean.trimEnd = 8.2
             store.selection = ocean.id
-            await capture(size: NSSize(width: 880, height: 820), to: outDir.appendingPathComponent("compact\(suffix).png"),
+            await capture(size: NSSize(width: 880, height: 790), to: outDir.appendingPathComponent("compact\(suffix).png"),
                           playhead: 3.2)
         }
         print("Snapshots written to \(outDir.path)")
