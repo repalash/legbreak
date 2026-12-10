@@ -1,27 +1,37 @@
 import Foundation
 
-struct JobSpec {
-    var input: URL
-    var output: URL
-    var settings: ConversionSettings
-    var trimStart: Double = 0
-    var trimEnd: Double? = nil
-    var media = MediaInfo()
+public struct JobSpec: Sendable {
+    public var input: URL
+    public var output: URL
+    public var settings: ConversionSettings
+    public var trimStart: Double
+    public var trimEnd: Double?
+    public var media: MediaInfo
+
+    public init(input: URL, output: URL, settings: ConversionSettings, trimStart: Double = 0,
+                trimEnd: Double? = nil, media: MediaInfo = MediaInfo()) {
+        self.input = input
+        self.output = output
+        self.settings = settings
+        self.trimStart = trimStart
+        self.trimEnd = trimEnd
+        self.media = media
+    }
 }
 
 /// Turns settings into FFmpeg arguments. No UI or AppKit here, so it can be tested on its own.
-enum FFmpegCommand {
-    static func num(_ d: Double) -> String {
+public enum FFmpegCommand {
+    public static func num(_ d: Double) -> String {
         var s = String(format: "%.3f", d)
         while s.hasSuffix("0") { s.removeLast() }
         if s.hasSuffix(".") { s.removeLast() }
         return s
     }
 
-    static func isCopy(_ s: ConversionSettings) -> Bool { s.codec == .copy && s.format != .gif }
+    public static func isCopy(_ s: ConversionSettings) -> Bool { s.codec == .copy && s.format != .gif }
 
     /// `progress: false` leaves out the flags the app needs for its progress bar (for the copyable command).
-    static func arguments(_ spec: JobSpec, progress: Bool = true) -> [String] {
+    public static func arguments(_ spec: JobSpec, progress: Bool = true) -> [String] {
         let s = spec.settings
         let gif = s.format == .gif
         let copy = isCopy(s)
@@ -114,7 +124,7 @@ enum FFmpegCommand {
     /// The frame rate to force, or nil to keep the source's frame timing.
     /// Speeding up without this would multiply the frame rate (2× of 60 fps = 120 fps), so it
     /// keeps the original rate instead, capped at 60.
-    static func outputFPS(_ spec: JobSpec) -> Double? {
+    public static func outputFPS(_ spec: JobSpec) -> Double? {
         let s = spec.settings
         if isCopy(s) { return nil }
         if s.fps > 0 { return Double(s.fps) }
@@ -124,7 +134,7 @@ enum FFmpegCommand {
     }
 
     /// atempo only takes 0.5–2.0 per step on older FFmpeg, so chain steps for bigger changes.
-    static func atempo(_ speed: Double) -> [String] {
+    public static func atempo(_ speed: Double) -> [String] {
         var left = speed, steps: [String] = []
         while left > 2 { steps.append("atempo=2"); left /= 2 }
         while left < 0.5 { steps.append("atempo=0.5"); left /= 0.5 }
@@ -133,14 +143,14 @@ enum FFmpegCommand {
     }
 
     /// Length of the finished file, used for the progress bar.
-    static func expectedDuration(_ spec: JobSpec) -> Double? {
+    public static func expectedDuration(_ spec: JobSpec) -> Double? {
         guard let end = spec.trimEnd ?? spec.media.duration else { return nil }
         let d = end - max(0, spec.trimStart)
         guard d > 0 else { return nil }
         return isCopy(spec.settings) ? d : d / max(0.1, spec.settings.speed)
     }
 
-    static func notes(_ spec: JobSpec) -> [String] {
+    public static func notes(_ spec: JobSpec) -> [String] {
         var n: [String] = []
         let s = spec.settings
         if isCopy(s) {
@@ -151,11 +161,17 @@ enum FFmpegCommand {
                 n.append("Copy mode cuts at the nearest keyframe, so the start can be slightly early.")
             }
         }
-        if let end = spec.trimEnd, end <= spec.trimStart { n.append("The end of the trim must be after the start.") }
+        if let problem = blockingProblem(spec) { n.append(problem) }
         return n
     }
 
-    static func outputURL(for input: URL, settings s: ConversionSettings) -> URL {
+    /// A problem that stops the conversion from running at all, or nil when it can run.
+    public static func blockingProblem(_ spec: JobSpec) -> String? {
+        if let end = spec.trimEnd, end <= spec.trimStart { return "The end of the trim must be after the start." }
+        return nil
+    }
+
+    public static func outputURL(for input: URL, settings s: ConversionSettings) -> URL {
         let folder = s.outputFolder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
             ?? input.deletingLastPathComponent()
         let base = input.deletingPathExtension().lastPathComponent + s.suffix
@@ -173,7 +189,7 @@ enum FFmpegCommand {
     }
 
     /// Splits "-tune film -metadata title='My clip'" into arguments, honouring quotes.
-    static func splitArgs(_ text: String) -> [String] {
+    public static func splitArgs(_ text: String) -> [String] {
         var out: [String] = [], cur = "", quote: Character? = nil, started = false
         for ch in text {
             if let q = quote {
@@ -190,13 +206,13 @@ enum FFmpegCommand {
         return out
     }
 
-    static func shellQuote(_ s: String) -> String {
+    public static func shellQuote(_ s: String) -> String {
         let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=+,@%")
         if !s.isEmpty && s.allSatisfy({ safe.contains($0) }) { return s }
         return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    static func commandLine(_ spec: JobSpec) -> String {
+    public static func commandLine(_ spec: JobSpec) -> String {
         (["ffmpeg"] + arguments(spec, progress: false)).map(shellQuote).joined(separator: " ")
     }
 }

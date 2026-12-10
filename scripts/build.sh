@@ -1,0 +1,30 @@
+#!/bin/bash
+# Builds Legbreak.app (Apple Silicon + Intel) into ./build. Needs Xcode or its Command Line Tools.
+#   scripts/build.sh            # universal release build
+#   scripts/build.sh --native   # only this Mac's architecture (faster, for development)
+#   VERSION=1.2.0 scripts/build.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
+VERSION="${VERSION:-0.0.0}"
+BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+APP="build/Legbreak.app"
+
+archs=(arm64 x86_64)
+[ "${1:-}" = "--native" ] && archs=("$(uname -m)")
+
+rm -rf build
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+bins=()
+for arch in "${archs[@]}"; do
+  swift build -c release --product Legbreak --triple "$arch-apple-macosx14.0"
+  bins+=(".build/$arch-apple-macosx/release/Legbreak")
+done
+lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/Legbreak"
+
+sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+codesign --force --sign - "$APP"
+echo "Built $APP ($VERSION, build $BUILD, ${archs[*]})"

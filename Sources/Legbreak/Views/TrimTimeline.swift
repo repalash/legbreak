@@ -1,0 +1,159 @@
+import SwiftUI
+import AVFoundation
+
+/// A filmstrip of the video with a yellow trim frame, like QuickTime and Photos.
+/// Drag the handles to trim; click or drag anywhere else to move the playhead.
+struct TrimTimeline: View {
+    let url: URL
+    let duration: Double
+    @Binding var start: Double
+    @Binding var end: Double
+    let current: Double
+    var onSeek: (Double) -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+    private let handle: CGFloat = 13
+    private let border: CGFloat = 3
+    private let height: CGFloat = 48
+    private let minLength = 0.1
+
+    var body: some View {
+        GeometryReader { geo in
+            let usable = max(1, geo.size.width - handle * 2)
+            let x = { (t: Double) -> CGFloat in handle + CGFloat(min(max(t / duration, 0), 1)) * usable }
+            let time = { (px: CGFloat) -> Double in Double(min(max((px - handle) / usable, 0), 1)) * duration }
+            let xs = x(start), xe = x(end)
+            let tint = isEnabled ? Color.yellow : Color.secondary
+
+            ZStack(alignment: .topLeading) {
+                // Filmstrip, dimmed outside the kept part. Click or drag to scrub.
+                Filmstrip(url: url, duration: duration)
+                    .frame(width: usable, height: height - border * 2)
+                    .overlay(alignment: .leading) {
+                        HStack(spacing: 0) {
+                            Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, xs - handle))
+                            Spacer(minLength: 0)
+                            Rectangle().fill(.black.opacity(0.55)).frame(width: max(0, handle + usable - xe))
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .offset(x: handle, y: border)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline"))
+                        .onChanged { onSeek(time($0.location.x)) })
+
+                // Trim frame: top and bottom edges
+                Rectangle().fill(tint)
+                    .frame(width: max(0, xe - xs), height: border)
+                    .offset(x: xs)
+                    .allowsHitTesting(false)
+                Rectangle().fill(tint)
+                    .frame(width: max(0, xe - xs), height: border)
+                    .offset(x: xs, y: height - border)
+                    .allowsHitTesting(false)
+
+                // Playhead
+                Capsule()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.5), radius: 1.5)
+                    .frame(width: 3, height: height + 8)
+                    .offset(x: x(current) - 1.5, y: -4)
+                    .allowsHitTesting(false)
+
+                trimHandle(leading: true, tint: tint)
+                    .offset(x: xs - handle)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged {
+                        start = min(time($0.location.x + handle / 2), end - minLength)
+                        onSeek(start)
+                    })
+                    .accessibilityElement()
+                    .accessibilityLabel("Trim start")
+                    .accessibilityValue(TimeFormat.string(start))
+                    .accessibilityAdjustableAction { direction in
+                        start = min(max(0, start + (direction == .increment ? 0.1 : -0.1)), end - minLength)
+                    }
+
+                trimHandle(leading: false, tint: tint)
+                    .offset(x: xe)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged {
+                        end = max(time($0.location.x - handle / 2), start + minLength)
+                        onSeek(end)
+                    })
+                    .accessibilityElement()
+                    .accessibilityLabel("Trim end")
+                    .accessibilityValue(TimeFormat.string(end))
+                    .accessibilityAdjustableAction { direction in
+                        end = max(min(duration, end + (direction == .increment ? 0.1 : -0.1)), start + minLength)
+                    }
+            }
+            .coordinateSpace(name: "timeline")
+        }
+        .frame(height: height)
+    }
+
+    private func trimHandle(leading: Bool, tint: Color) -> some View {
+        UnevenRoundedRectangle(cornerRadii: leading
+                               ? .init(topLeading: 6, bottomLeading: 6)
+                               : .init(bottomTrailing: 6, topTrailing: 6),
+                               style: .continuous)
+            .fill(tint)
+            .overlay {
+                Image(systemName: leading ? "chevron.compact.left" : "chevron.compact.right")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.black.opacity(0.65))
+            }
+            .frame(width: handle, height: height)
+            .contentShape(Rectangle().inset(by: -4))
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .help(leading ? "Drag to set where the video starts (I)" : "Drag to set where the video ends (O)")
+    }
+}
+
+/// Evenly spaced frames from the video, filling the width.
+struct Filmstrip: View {
+    let url: URL
+    let duration: Double
+    @State private var frames: [Int: CGImage] = [:]
+    private let count = 16
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { i in
+                    ZStack {
+                        Rectangle().fill(Color(nsColor: .quaternaryLabelColor))
+                        if let image = frames[i] {
+                            Image(decorative: image, scale: 1)
+                                .resizable()
+                                .scaledToFill()
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(width: geo.size.width / CGFloat(count), height: geo.size.height)
+                    .clipped()
+                }
+            }
+        }
+        .task(id: url) { await load() }
+    }
+
+    private func load() async {
+        guard duration > 0 else { return }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 200, height: 200)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        let times = (0..<count).map { CMTime(seconds: (Double($0) + 0.5) / Double(count) * duration, preferredTimescale: 600) }
+        var index: [CMTimeValue: Int] = [:]
+        for (i, t) in times.enumerated() { index[t.convertScale(600, method: .default).value] = i }
+        for await result in generator.images(for: times) {
+            if Task.isCancelled { return }
+            guard let image = try? result.image,
+                  let i = index[result.requestedTime.convertScale(600, method: .default).value] else { continue }
+            withAnimation(.easeOut(duration: 0.2)) { frames[i] = image }
+        }
+    }
+}

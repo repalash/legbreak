@@ -1,13 +1,14 @@
-// End-to-end test of the conversion queue (AppStore) with a stand-in ffmpeg (Tests/fake-ffmpeg.sh).
-// Build on a Mac:
-//   swiftc -swift-version 5 -parse-as-library -framework AVKit Sources/Models.swift Sources/FFmpegCommand.swift Sources/Store.swift \
-//     Sources/ContentView.swift Sources/EditorView.swift Sources/TrimBar.swift Sources/SettingsView.swift \
-//     Tests/QueueTest.swift -o build/queuetest && build/queuetest "$PWD/Tests/fake-ffmpeg.sh"
+// End-to-end test of the conversion queue (AppStore) with a stand-in ffmpeg (Fixtures/fake-ffmpeg.sh).
+// Makes real short videos with AVFoundation, so it needs macOS.
+import XCTest
 import AVFoundation
 import AppKit
+import LegbreakCore
+@testable import Legbreak
 
-var failures = 0
-func check(_ ok: Bool, _ what: String) { print(ok ? "OK    \(what)" : "FAIL  \(what)"); if !ok { failures += 1 } }
+private func check(_ ok: Bool, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(ok, what, file: file, line: line)
+}
 
 /// Writes a short real H.264 .mov so AVFoundation can read its length.
 func makeVideo(_ url: URL, seconds: Int = 3) async throws {
@@ -44,18 +45,24 @@ func waitFor(_ what: String, timeout: Double = 20, _ cond: () -> Bool) async -> 
     return true
 }
 
-@main
-struct QueueTest {
+final class QueueTests: XCTestCase {
+    private let fakeFFmpeg = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/fake-ffmpeg.sh").path
+
+    override func tearDown() {
+        for key in ["ffmpegPath", "presets", "defaultPresetID", "autoStart"] { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
     @MainActor
-    static func main() async throws {
+    func testQueueEndToEnd() async throws {
         let fm = FileManager.default
-        let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("qc-e2e")
+        let root = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("legbreak-e2e")
         try? fm.removeItem(at: root)
         let inDir = root.appendingPathComponent("in"), outDir = root.appendingPathComponent("out")
         try fm.createDirectory(at: inDir, withIntermediateDirectories: true)
         let log = root.appendingPathComponent("ffmpeg.log").path
         setenv("FAKE_LOG", log, 1)
-        UserDefaults.standard.set(CommandLine.arguments[1], forKey: "ffmpegPath")
+        UserDefaults.standard.set(fakeFFmpeg, forKey: "ffmpegPath")
         UserDefaults.standard.set(false, forKey: "autoStart")
         UserDefaults.standard.removeObject(forKey: "presets")
         UserDefaults.standard.removeObject(forKey: "defaultPresetID")
@@ -219,8 +226,6 @@ struct QueueTest {
         store.enqueue(cJob)
         check(cJob.status == .failed && cJob.message?.contains("brew install ffmpeg") == true, "missing FFmpeg explained")
 
-        for key in ["ffmpegPath", "presets", "defaultPresetID", "autoStart"] { UserDefaults.standard.removeObject(forKey: key) }
-        print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
-        exit(failures == 0 ? 0 : 1)
+        try? fm.removeItem(at: root)
     }
 }

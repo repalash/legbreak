@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs every FFmpeg command from the Swift test harness against real clips and checks the results.
+"""Runs every FFmpeg command from `swift run legbreak-matrix` against real clips and checks the results.
 Usage: run-matrix.py matrix.tsv IN_DIR OUT_DIR"""
 import json, subprocess, sys, os
 

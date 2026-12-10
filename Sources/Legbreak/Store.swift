@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import UniformTypeIdentifiers
 import UserNotifications
+import LegbreakCore
 
 @Observable
 final class Job: Identifiable {
@@ -22,6 +23,7 @@ final class Job: Identifiable {
     var outputSize: Int64 = 0
     var details: String?        // FFmpeg's own words, behind the Details button
     var needsAccess = false     // offer the Privacy Settings shortcut
+    var startedAt: Date?        // for the time-left estimate
     var inputExists: Bool       // kept up to date so the window reacts when the file disappears
     @ObservationIgnored var cancelRequested = false
 
@@ -44,6 +46,24 @@ final class Job: Identifiable {
     var name: String { input.lastPathComponent }
     var isActive: Bool { status == .queued || status == .running }
     var isFinished: Bool { status == .done || status == .failed || status == .cancelled }
+
+    /// Rough time left while running, from how fast it has gone so far.
+    var timeRemaining: TimeInterval? {
+        guard status == .running, let startedAt, progress > 0.03 else { return nil }
+        let elapsed = Date().timeIntervalSince(startedAt)
+        return max(0, elapsed * (1 - progress) / progress)
+    }
+
+    /// "62% smaller" / "8% larger", once done.
+    var sizeChange: String? {
+        guard status == .done, inputSize > 0, outputSize > 0 else { return nil }
+        let ratio = Double(outputSize) / Double(inputSize)
+        let pct = Int((abs(1 - ratio) * 100).rounded())
+        if pct == 0 { return "Same size" }
+        return ratio < 1 ? "\(pct)% smaller" : "\(pct)% larger"
+    }
+
+    var canConvert: Bool { inputExists && !isActive && FFmpegCommand.blockingProblem(spec) == nil }
 
     var spec: JobSpec {
         JobSpec(input: input, output: FFmpegCommand.outputURL(for: input, settings: settings),
@@ -213,6 +233,7 @@ final class AppStore {
     }
 
     var selectedJob: Job? { jobs.first { $0.id == selection } }
+    var activeCount: Int { jobs.filter(\.isActive).count }
     var readyCount: Int { jobs.filter { $0.status == .ready }.count }
     var hasFinished: Bool { jobs.contains { $0.isFinished } }
 
@@ -259,6 +280,22 @@ final class AppStore {
         savePresets()
     }
 
+    func renamePreset(_ id: UUID, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, let i = presets.firstIndex(where: { $0.id == id }) else { return }
+        presets[i].name = name
+        savePresets()
+    }
+
+    @discardableResult
+    func duplicatePreset(_ id: UUID) -> Preset? {
+        guard let p = preset(id) else { return nil }
+        let copy = Preset(id: UUID(), name: p.name + " copy", settings: p.settings)
+        presets.insert(copy, at: (presets.firstIndex { $0.id == id } ?? presets.count - 1) + 1)
+        savePresets()
+        return copy
+    }
+
     func restoreBuiltIns() {
         for b in Preset.builtIns {
             if let i = presets.firstIndex(where: { $0.id == b.id }) { presets[i] = b } else { presets.append(b) }
@@ -287,6 +324,7 @@ final class AppStore {
             }
         }
         if let first { selection = first.id }
+        if !urls.isEmpty { NSDocumentController.shared.noteNewRecentDocumentURL(urls[0]) }
         NSApp?.activate(ignoringOtherApps: true)
     }
 
@@ -295,6 +333,8 @@ final class AppStore {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.movie, .audiovisualContent]
+        panel.message = "Choose videos to convert"
+        panel.prompt = "Add"
         if panel.runModal() == .OK { add(panel.urls) }
     }
 
@@ -339,7 +379,7 @@ final class AppStore {
             return ("The original was moved or deleted while converting.", false)
         }
         if r.contains("operation not permitted") || r.contains("permission denied") {
-            return ("macOS blocked access to the file or the save folder. Allow QuickClip in Privacy & Security → Files and Folders, or choose another folder.", true)
+            return ("macOS blocked access to the file or the save folder. Allow Legbreak in Privacy & Security → Files and Folders, or choose another folder.", true)
         }
         if r.contains("no space left") { return ("The disk is full. Free up some space and try again.", false) }
         if r.contains("unknown encoder") || r.contains("encoder not found") || r.contains("videotoolbox") {
@@ -423,7 +463,7 @@ final class AppStore {
         let fm = FileManager.default
         guard job.checkInput() else { markMissing(job); startNext(); return }
         guard fm.isReadableFile(atPath: job.input.path) else {
-            fail(job, "macOS isn't letting QuickClip read this file. Allow it in Privacy & Security → Files and Folders.", access: true)
+            fail(job, "macOS isn't letting Legbreak read this file. Allow it in Privacy & Security → Files and Folders.", access: true)
             startNext(); return
         }
         var spec = job.spec
@@ -436,7 +476,7 @@ final class AppStore {
             startNext(); return
         }
         guard fm.isWritableFile(atPath: folder.path) else {
-            fail(job, "QuickClip can't save into “\(folder.lastPathComponent)”. Choose another folder under Save, or allow access in Privacy & Security.", access: true)
+            fail(job, "Legbreak can't save into “\(folder.lastPathComponent)”. Choose another folder under Save, or allow access in Privacy & Security.", access: true)
             startNext(); return
         }
         let partial = folder.appendingPathComponent(".partial-" + final.lastPathComponent)
@@ -475,6 +515,7 @@ final class AppStore {
         }
 
         job.status = .running
+        job.startedAt = Date()
         job.progress = 0
         job.output = nil
         job.message = nil
