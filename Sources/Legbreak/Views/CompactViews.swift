@@ -43,7 +43,7 @@ struct CompactSettings: View {
                         Toggle("Remove audio", isOn: $job.settings.removeAudio)
                             .disabled(job.settings.format == .gif)
                         Toggle("Remove metadata", isOn: $job.settings.stripMetadata)
-                        Toggle("Move original to Trash when done", isOn: $job.settings.trashOriginal)
+                        Toggle("Trash original when done", isOn: $job.settings.trashOriginal)
                     }
                     .toggleStyle(.checkbox)
                 }

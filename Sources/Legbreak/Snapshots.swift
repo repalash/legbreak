@@ -60,11 +60,21 @@ enum Snapshots {
             // Compact layout
             UserDefaults.standard.set(true, forKey: "compactLayout")
             UserDefaults.standard.set(true, forKey: "showCommand")
-            ocean.settings.trashOriginal = true
+            if !store.presets.contains(where: { $0.name == "Screen recordings" }) {
+                var s = ConversionSettings()
+                s.crf = 22
+                s.trashOriginal = true
+                s.stripMetadata = true
+                store.addPreset(name: "Screen recordings", settings: s)
+            }
+            if let rec = store.presets.first(where: { $0.name == "Screen recordings" }) {
+                ocean.presetID = rec.id
+                ocean.settings = rec.settings
+            }
             ocean.trimStart = 0.6
             ocean.trimEnd = 8.2
             store.selection = ocean.id
-            await capture(size: NSSize(width: 880, height: 860), to: outDir.appendingPathComponent("compact\(suffix).png"),
+            await capture(size: NSSize(width: 880, height: 820), to: outDir.appendingPathComponent("compact\(suffix).png"),
                           playhead: 3.2)
         }
         print("Snapshots written to \(outDir.path)")
@@ -84,7 +94,9 @@ enum Snapshots {
         window.toolbarStyle = .unified
         window.setContentSize(size)
         window.orderFrontRegardless()
-        try? await Task.sleep(nanoseconds: 3_500_000_000)
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        window.setContentSize(size)   // switching layouts may have resized it
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
 
         let view = window.contentView!.superview!
         view.layoutSubtreeIfNeeded()
@@ -107,6 +119,9 @@ enum Snapshots {
 /// A window whose views draw at 2×, whatever the screen.
 final class SnapshotWindow: NSWindow {
     override var backingScaleFactor: CGFloat { 2 }
+    // Draw as the active window: blue buttons, dark text
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
 }
 
 /// The video frame at the playhead, drawn over the player in snapshots (the player's video layer can't be captured).

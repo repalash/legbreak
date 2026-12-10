@@ -103,7 +103,7 @@ enum WindowSizer {
     @MainActor
     static func resize(compact: Bool) {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
-        let size = compact ? NSSize(width: 840, height: 720) : NSSize(width: 1240, height: 800)
+        let size = compact ? NSSize(width: 880, height: 820) : NSSize(width: 1240, height: 800)
         var frame = window.frame
         let top = frame.maxY
         frame.size = size

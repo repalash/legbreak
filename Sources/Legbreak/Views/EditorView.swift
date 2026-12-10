@@ -19,9 +19,6 @@ struct EditorView: View {
         Group {
             if compact { compactBody } else { fullBody }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            ActionBar(job: job)
-        }
         .navigationTitle(job.name)
         .navigationSubtitle(infoLine)
         .focusedSceneValue(\.editor, EditorActions(
@@ -55,10 +52,13 @@ struct EditorView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ActionBar(job: job)
+        }
         .inspector(isPresented: $showInspector) {
             InspectorView(job: job)
-                .inspectorColumnWidth(min: 290, ideal: 320, max: 420)
+                .inspectorColumnWidth(min: 300, ideal: 340, max: 440)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -79,7 +79,7 @@ struct EditorView: View {
                         .frame(maxWidth: .infinity, maxHeight: 300)
                         .layoutPriority(1)
                     CompactSettings(job: job)
-                        .frame(width: 330)
+                        .frame(width: 350)
                         .disabled(job.isActive)
                 }
                 if duration > 0 {
@@ -93,6 +93,9 @@ struct EditorView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color(nsColor: .windowBackgroundColor))
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ActionBar(job: job)
+        }
     }
 
     // MARK: Preview

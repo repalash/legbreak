@@ -27,14 +27,15 @@ struct InspectorView: View {
 
     private var presetSection: some View {
         Section {
-            PresetPicker(job: job)
-            PresetEditedRow(job: job)
-        } header: {
-            HStack {
-                Text("Preset")
-                Spacer()
-                PresetMenu(job: job)
+            LabeledContent("Preset") {
+                HStack(spacing: 4) {
+                    PresetPicker(job: job)
+                        .labelsHidden()
+                        .fixedSize()
+                    PresetMenu(job: job)
+                }
             }
+            PresetEditedRow(job: job)
         }
     }
 
@@ -144,7 +145,7 @@ struct InspectorView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            Slider(value: value, in: range, step: 1) {
+            Slider(value: value, in: range) {
                 Text("Quality")
             } minimumValueLabel: {
                 Text("Smaller").font(.caption).foregroundStyle(.secondary)
