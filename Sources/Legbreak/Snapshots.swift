@@ -77,18 +77,28 @@ enum Snapshots {
             await capture(size: NSSize(width: 880, height: 790), to: outDir.appendingPathComponent("compact\(suffix).png"),
                           playhead: 3.2)
         }
+        // Settings panes, for checking them (the README doesn't show these)
+        NSApp.appearance = NSAppearance(named: .aqua)
+        let panes: [(String, AnyView, CGFloat)] = [
+            ("general", AnyView(GeneralSettings()), 270), ("presets", AnyView(PresetSettings()), 400),
+            ("ffmpeg", AnyView(FFmpegSettings()), 300), ("automation", AnyView(AutomationSettings()), 380),
+        ]
+        for (name, view, height) in panes {
+            await capture(size: NSSize(width: 520, height: height), to: outDir.appendingPathComponent("settings-\(name).png"),
+                          playhead: 0, root: AnyView(view.frame(width: 520)))
+        }
         print("Snapshots written to \(outDir.path)")
         exit(0)
     }
 
     static var playhead: Double = 0
 
-    private static func capture(size: NSSize, to url: URL, playhead: Double) async {
+    private static func capture(size: NSSize, to url: URL, playhead: Double, root: AnyView? = nil) async {
         Self.playhead = playhead
         let window = SnapshotWindow(contentRect: NSRect(origin: NSPoint(x: 40, y: 40), size: size),
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                     backing: .buffered, defer: false)
-        let controller = NSHostingController(rootView: ContentView()
+        let controller = NSHostingController(rootView: (root ?? AnyView(ContentView()))
             .environment(AppStore.shared)
             .environment(\.controlActiveState, .key))
         controller.sceneBridgingOptions = [.toolbars, .title]
