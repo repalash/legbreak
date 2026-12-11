@@ -59,15 +59,16 @@ Legbreak follows the system appearance; the screenshots here follow your GitHub 
 
 ## iPhone and iPad
 
-Legbreak for iOS opens on your recent screen recordings. Tap one, drag the trim handles, pick a quick preset
-(Original, Small, 2× Fast or GIF) and tap Export. The new video is saved to Photos and ready to share, and the
+Legbreak for iOS opens on your latest screen recording: tap **Edit**, drag the yellow trim handles, and tap
+**Export**. The tool bar along the bottom sets the speed, the format (MP4, MOV or GIF), the size, the sound and the
+quality, and remembers your choices for next time. The new video is saved to Photos and ready to share, and the
 original can go to Recently Deleted in the same step, or straight away if you just want a retake.
 
 <p align="center">
-<img src="docs/screenshots/ios/1-home.png" width="24%" alt="Recent videos in a grid, with Screen Recordings and All Videos tabs">
-<img src="docs/screenshots/ios/2-editor.png" width="24%" alt="The editor: video, yellow trim handles over a filmstrip, quick presets and settings, and an Export button">
-<img src="docs/screenshots/ios/3-export.png" width="24%" alt="Export finished: Saved to Photos, with Share and Delete Original buttons">
-<img src="docs/screenshots/ios/2-editor-dark.png" width="24%" alt="The editor in dark mode">
+<img src="docs/screenshots/ios/1-home.png" width="24%" alt="Home: the latest recording as a big card with an Edit button, and earlier videos in a grid">
+<img src="docs/screenshots/ios/2-editor.png" width="24%" alt="The full-screen editor: the video, a filmstrip with yellow trim handles, speed chips and a tool bar">
+<img src="docs/screenshots/ios/3-export.png" width="24%" alt="Export finished: Saved to Photos, with Share and Delete Original">
+<img src="docs/screenshots/ios/4-saved.png" width="24%" alt="Back home, a floating pill shows the saved export with a Share button">
 </p>
 
 It uses AVFoundation instead of FFmpeg, so encoding runs on the phone's media engine and there's nothing extra to
@@ -207,7 +208,8 @@ scripts/run-matrix.py /tmp/matrix.tsv /tmp/clips /tmp/out
 
 The Mac screenshots are made by the app itself: a debug build has a snapshot mode that loads demo videos and
 renders its windows at 2×. The iPhone ones come from the simulator (`xcrun simctl io booted screenshot`), with the
-debug launch arguments `-LegbreakAllVideos`, `-LegbreakOpenFirst` and `-LegbreakAutoExport`.
+debug launch arguments `-LegbreakAllVideos`, `-LegbreakOpenFirst`, `-LegbreakTrim`, `-LegbreakTool speed`,
+`-LegbreakAutoExport` and `-LegbreakAutoDone`.
 
 ```bash
 swift build

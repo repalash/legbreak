@@ -5,8 +5,8 @@
 The first open-source release, renamed from QuickClip to Legbreak.
 
 ### Added
-- **Legbreak for iPhone and iPad**: opens on your recent screen recordings; trim, speed up, pick a quick preset and
-  export to Photos or share. It can move the original to Recently Deleted after exporting, or without exporting.
+- **Legbreak for iPhone and iPad**: opens on your latest screen recording, with a full-screen editor in the style
+  of Photos (filmstrip trimmer, and a tool bar for speed, format, size, sound and quality); export to Photos or share. It can move the original to Recently Deleted after exporting, or without exporting.
   Built on a new AVFoundation export engine (`LegbreakEngine`), so it needs no FFmpeg.
 - A compact layout with the settings beside the video and the queue along the top, plus the full layout with a
   sidebar and inspector. Switch with ⌘1 / ⌘2 or the toolbar button.
