@@ -35,7 +35,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: swift --version
-      - name: Tests (core, and the queue end to end)
+      - name: Tests (core, the AVFoundation engine, and the queue end to end)
         run: swift test
       - name: Build Legbreak.app
         run: scripts/build.sh
@@ -45,3 +45,14 @@ jobs:
         with:
           name: Legbreak
           path: build/Legbreak.zip
+
+  ios:
+    name: iPhone and iPad app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for the simulator
+        working-directory: iOS
+        run: |
+          xcodebuild -project Legbreak.xcodeproj -scheme "Legbreak iOS" \
+            -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Gives raw window captures (from the app's snapshot mode) rounded corners and a soft shadow.
-Usage: frame-screenshots.py IN_DIR OUT_DIR   (needs Pillow)"""
+"""Gives raw captures rounded corners and a soft shadow.
+Usage: frame-screenshots.py IN_DIR OUT_DIR [SCALE CORNER]   (needs Pillow)
+  Mac windows from the app's snapshot mode:  frame-screenshots.py shots docs/screenshots
+  iPhone simulator screenshots:              frame-screenshots.py shots docs/screenshots/ios 3 55"""
 import sys, os
 from PIL import Image, ImageDraw, ImageFilter
 
-SCALE = 2                 # captures are 2x
-RADIUS = 22 * SCALE       # macOS window corner
-PAD = 56 * SCALE          # room for the shadow
 src, dst = sys.argv[1:3]
+SCALE = int(sys.argv[3]) if len(sys.argv) > 3 else 2          # captures are 2x (Mac) or 3x (iPhone)
+RADIUS = int(sys.argv[4] if len(sys.argv) > 4 else 22) * SCALE  # window or screen corner, in points
+PAD = 56 * SCALE // 2 * 2 if SCALE == 2 else 40 * SCALE         # room for the shadow
 os.makedirs(dst, exist_ok=True)
 
 for name in sorted(os.listdir(src)):

@@ -4,14 +4,16 @@
 
 # Legbreak
 
-**Quick video jobs on the Mac: trim, speed up, shrink and convert, in a few clicks.**
+**Quick video jobs on the Mac, iPhone and iPad: trim, speed up, shrink and convert, in a few taps.**
 
-A small, native macOS app on top of [FFmpeg](https://ffmpeg.org). Drop in a screen recording, drag the trim handles,
-pick a preset and press Convert. The queue does the rest.
+A small, native app for screen recordings and other clips. On the Mac it runs [FFmpeg](https://ffmpeg.org): drop in
+a recording, drag the trim handles, pick a preset and press Convert. On iPhone and iPad it uses Apple's own video
+engine, straight from your Photos.
 
 [![CI](https://github.com/repalash/legbreak/actions/workflows/ci.yml/badge.svg)](https://github.com/repalash/legbreak/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
+![iOS 17+](https://img.shields.io/badge/iOS-17%2B-black?logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-orange?logo=swift)
 
 <picture>
@@ -55,7 +57,40 @@ command underneath.
 
 Legbreak follows the system appearance; the screenshots here follow your GitHub theme.
 
-## Install
+## iPhone and iPad
+
+Legbreak for iOS opens on your recent screen recordings. Tap one, drag the trim handles, pick a quick preset
+(Original, Small, 2× Fast or GIF) and tap Export. The new video is saved to Photos and ready to share, and the
+original can go to Recently Deleted in the same step, or straight away if you just want a retake.
+
+<p align="center">
+<img src="docs/screenshots/ios/1-home.png" width="24%" alt="Recent videos in a grid, with Screen Recordings and All Videos tabs">
+<img src="docs/screenshots/ios/2-editor.png" width="24%" alt="The editor: video, yellow trim handles over a filmstrip, quick presets and settings, and an Export button">
+<img src="docs/screenshots/ios/3-export.png" width="24%" alt="Export finished: Saved to Photos, with Share and Delete Original buttons">
+<img src="docs/screenshots/ios/2-editor-dark.png" width="24%" alt="The editor in dark mode">
+</p>
+
+It uses AVFoundation instead of FFmpeg, so encoding runs on the phone's media engine and there's nothing extra to
+install. It does trimming, speed changes with the pitch kept, H.264 or HEVC, a maximum resolution, the frame rate,
+removing audio and metadata, a lossless "Original" copy, and GIFs. The editable FFmpeg command is Mac-only.
+
+### Put it on your iPhone
+
+Legbreak isn't on the App Store, so you build it onto your phone with Xcode. It's free: a paid developer account
+isn't needed.
+
+1. On a Mac with Xcode 16 or later, open `iOS/Legbreak.xcodeproj`.
+2. Select the **LegbreakMobile** target → **Signing & Capabilities**, and choose your Apple ID as the **Team**
+   (Xcode → Settings → Accounts to add it). If Xcode says the bundle identifier is taken, change
+   `com.repalash.legbreak` to something of your own, like `com.yourname.legbreak`.
+3. Plug in your iPhone, pick it as the run destination, and press <kbd>⌘R</kbd>.
+4. The first time, allow it on the phone: Settings → General → VPN & Device Management → your Apple ID → Trust,
+   and turn on Developer Mode if asked (Settings → Privacy & Security).
+
+With a free Apple ID the app keeps working for 7 days; build it again to renew. With a paid developer account it
+lasts a year, and you can share it with friends through TestFlight.
+
+## Install on the Mac
 
 1. Install FFmpeg with [Homebrew](https://brew.sh):
 
@@ -121,7 +156,8 @@ Legbreak checks before converting and explains problems in plain words, with FFm
 
 ## Build from source
 
-You need Xcode 15 or later, or the Command Line Tools (`xcode-select --install`).
+You need Xcode 15 or later, or the Command Line Tools (`xcode-select --install`), for the Mac app, and Xcode 16
+or later for the iOS app.
 
 ```bash
 git clone https://github.com/repalash/legbreak
@@ -135,7 +171,15 @@ Or open `Package.swift` in Xcode and run the **Legbreak** scheme.
 ### Tests
 
 ```bash
-swift test                  # unit tests, plus the queue end to end with a stand-in FFmpeg
+swift test                  # unit tests, the AVFoundation engine, and the Mac queue end to end
+```
+
+Build the iOS app for the simulator from the command line:
+
+```bash
+cd iOS
+xcodebuild -project Legbreak.xcodeproj -scheme "Legbreak iOS" \
+  -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build
 ```
 
 The FFmpeg command matrix runs every option combination through real FFmpeg and checks the results (works on Linux
@@ -152,20 +196,24 @@ scripts/run-matrix.py /tmp/matrix.tsv /tmp/clips /tmp/out
 | Path | What's there |
 | --- | --- |
 | `Sources/LegbreakCore` | Settings, presets and the FFmpeg command builder. Foundation only, so it builds on Linux. |
-| `Sources/Legbreak` | The SwiftUI app: the queue, the player, the views. |
+| `Sources/LegbreakEngine` | The AVFoundation export engine used by the iPhone and iPad app. |
+| `Sources/Legbreak` | The Mac app: the queue, the player, the views. |
+| `iOS/` | The iPhone and iPad app (`Legbreak.xcodeproj`), built on the core and the engine. |
 | `Sources/legbreak-matrix` | Prints the command matrix for `scripts/run-matrix.py`. |
 | `Tests` | Unit tests for the core and an end-to-end test of the queue. |
 | `scripts` | Build, test-clip, matrix, icon and screenshot scripts. |
 
 ### Screenshots
 
-The screenshots above are made by the app itself: a debug build has a snapshot mode that loads demo videos and
-renders its windows at 2×.
+The Mac screenshots are made by the app itself: a debug build has a snapshot mode that loads demo videos and
+renders its windows at 2×. The iPhone ones come from the simulator (`xcrun simctl io booted screenshot`), with the
+debug launch arguments `-LegbreakAllVideos`, `-LegbreakOpenFirst` and `-LegbreakAutoExport`.
 
 ```bash
 swift build
 LEGBREAK_SNAPSHOTS=/tmp/shots LEGBREAK_DEMO=/path/to/videos .build/debug/Legbreak
 scripts/frame-screenshots.py /tmp/shots docs/screenshots
+scripts/frame-screenshots.py /tmp/ios-shots docs/screenshots/ios 3 55
 ```
 
 ## Contributing
