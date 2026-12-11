@@ -11,23 +11,30 @@ public struct ExportRequest: @unchecked Sendable {
     public var settings: ConversionSettings
     public var trimStart: Double
     public var trimEnd: Double?
+    /// Parts to leave out, inside the trimmed range.
+    public var cuts: [Cut]
 
-    public init(asset: AVAsset, output: URL, settings: ConversionSettings, trimStart: Double = 0, trimEnd: Double? = nil) {
+    public init(asset: AVAsset, output: URL, settings: ConversionSettings, trimStart: Double = 0, trimEnd: Double? = nil,
+                cuts: [Cut] = []) {
         self.asset = asset
         self.output = output
         self.settings = settings
         self.trimStart = trimStart
         self.trimEnd = trimEnd
+        self.cuts = cuts
     }
 
-    public init(input: URL, output: URL, settings: ConversionSettings, trimStart: Double = 0, trimEnd: Double? = nil) {
-        self.init(asset: AVURLAsset(url: input), output: output, settings: settings, trimStart: trimStart, trimEnd: trimEnd)
+    public init(input: URL, output: URL, settings: ConversionSettings, trimStart: Double = 0, trimEnd: Double? = nil,
+                cuts: [Cut] = []) {
+        self.init(asset: AVURLAsset(url: input), output: output, settings: settings, trimStart: trimStart, trimEnd: trimEnd,
+                  cuts: cuts)
     }
 }
 
 public enum ExportError: LocalizedError, Equatable {
     case noVideo
     case emptyRange
+    case nothingLeft
     case unsupported(String)
     case failed(String)
 
@@ -35,6 +42,7 @@ public enum ExportError: LocalizedError, Equatable {
         switch self {
         case .noVideo: return "This file has no video in it."
         case .emptyRange: return "The end of the trim must be after the start."
+        case .nothingLeft: return "Nothing is left once the removed parts are taken out."
         case .unsupported(let what): return "This can't be saved as \(what)."
         case .failed(let why): return why
         }
@@ -49,8 +57,8 @@ public enum VideoExporter {
 
     /// Whether the export copies the video as it is (fast, no quality loss): no re-encode was asked for and
     /// nothing needs one.
-    public static func isPassthrough(_ s: ConversionSettings) -> Bool {
-        s.format != .gif && s.codec == .copy && s.speed == 1 && s.maxHeight == 0 && s.fps == 0
+    public static func isPassthrough(_ s: ConversionSettings, cuts: [Cut] = []) -> Bool {
+        s.format != .gif && s.codec == .copy && s.speed == 1 && s.maxHeight == 0 && s.fps == 0 && cuts.isEmpty
     }
 
     /// Exports and returns the output URL. Cancel the calling task to stop; a half-written file is removed.
@@ -73,42 +81,56 @@ public enum VideoExporter {
 
     // MARK: Movies
 
-    private static func timeRange(_ request: ExportRequest) async throws -> CMTimeRange {
+    /// The kept pieces of the source, in order.
+    private static func pieces(_ request: ExportRequest) async throws -> [CMTimeRange] {
         let duration = try await request.asset.load(.duration).seconds
         let start = max(0, request.trimStart)
         let end = min(request.trimEnd ?? duration, duration)
         guard end - start > 0.01 else { throw ExportError.emptyRange }
-        return CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
-                           end: CMTime(seconds: end, preferredTimescale: 600))
+        let kept = Timeline.kept(start: start, end: end, cuts: request.cuts)
+        guard !kept.isEmpty else { throw ExportError.nothingLeft }
+        return kept.map {
+            CMTimeRange(start: CMTime(seconds: $0.lowerBound, preferredTimescale: 600),
+                        end: CMTime(seconds: $0.upperBound, preferredTimescale: 600))
+        }
     }
 
     private static func exportMovie(_ request: ExportRequest, progress: @escaping @Sendable (Double) -> Void) async throws {
         let s = request.settings
         let asset = request.asset
-        let range = try await timeRange(request)
+        let pieces = try await pieces(request)
         guard let sourceVideo = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.noVideo }
 
-        // The kept part, with or without audio, on a timeline starting at zero
+        // The kept pieces back to back, with or without audio, on a timeline starting at zero
         let composition = AVMutableComposition()
         guard let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw ExportError.failed("Couldn't prepare the video.") }
-        try video.insertTimeRange(range, of: sourceVideo, at: .zero)
+        var cursor = CMTime.zero
+        for piece in pieces {
+            try video.insertTimeRange(piece, of: sourceVideo, at: cursor)
+            cursor = cursor + piece.duration
+        }
         let transform = try await sourceVideo.load(.preferredTransform)
         video.preferredTransform = transform
         if !s.removeAudio {
             for sourceAudio in try await asset.loadTracks(withMediaType: .audio) {
                 if let audio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-                    try audio.insertTimeRange(range, of: sourceAudio, at: .zero)
+                    var at = CMTime.zero
+                    for piece in pieces {
+                        try audio.insertTimeRange(piece, of: sourceAudio, at: at)
+                        at = at + piece.duration
+                    }
                 }
             }
         }
+        let total = cursor
         let speed = max(0.1, min(100, s.speed))
         if speed != 1 {
-            composition.scaleTimeRange(CMTimeRange(start: .zero, duration: range.duration),
-                                       toDuration: CMTimeMultiplyByFloat64(range.duration, multiplier: 1 / speed))
+            composition.scaleTimeRange(CMTimeRange(start: .zero, duration: total),
+                                       toDuration: CMTimeMultiplyByFloat64(total, multiplier: 1 / speed))
         }
 
-        let passthrough = isPassthrough(s)
+        let passthrough = isPassthrough(s, cuts: pieces.count > 1 ? request.cuts : [])
         let hevc = s.codec == .hevc || s.codec == .hevcHardware
         let preset = passthrough ? AVAssetExportPresetPassthrough
             : hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
@@ -210,12 +232,12 @@ public enum VideoExporter {
 
     private static func exportGIF(_ request: ExportRequest, progress: @escaping @Sendable (Double) -> Void) async throws {
         let s = request.settings
-        let range = try await timeRange(request)
+        let kept = try await pieces(request).map { $0.start.seconds...$0.end.seconds }
         guard try await !request.asset.loadTracks(withMediaType: .video).isEmpty else { throw ExportError.noVideo }
         let speed = max(0.1, min(100, s.speed))
         let fps = Double(s.fps > 0 ? min(s.fps, 30) : 15)
         let maxHeight = CGFloat(s.maxHeight > 0 ? s.maxHeight : 480)
-        let length = range.duration.seconds / speed
+        let length = Timeline.length(kept) / speed
         let count = max(1, Int((length * fps).rounded()))
 
         let generator = AVAssetImageGenerator(asset: request.asset)
@@ -224,8 +246,9 @@ public enum VideoExporter {
         let tolerance = CMTime(seconds: 0.5 / fps * speed, preferredTimescale: 600)
         generator.requestedTimeToleranceBefore = tolerance
         generator.requestedTimeToleranceAfter = tolerance
+        // Frames come only from the kept pieces
         let times = (0..<count).map {
-            CMTime(seconds: range.start.seconds + Double($0) / fps * speed, preferredTimescale: 600)
+            CMTime(seconds: Timeline.sourceTime(Double($0) / fps * speed, in: kept), preferredTimescale: 600)
         }
 
         guard let destination = CGImageDestinationCreateWithURL(request.output as CFURL, UTType.gif.identifier as CFString,

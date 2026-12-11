@@ -137,6 +137,62 @@ final class CustomCommandTests: XCTestCase {
     }
 }
 
+final class RemovedPartsTests: XCTestCase {
+    private let media = MediaInfo(duration: 10, width: 640, height: 360, frameRate: 30, hasAudio: true, audioIsAAC: true)
+
+    func testKeptPieces() {
+        let cuts = [Cut(start: 2, end: 3), Cut(start: 5, end: 6)]
+        XCTAssertEqual(Timeline.kept(start: 0, end: 10, cuts: cuts), [0...2, 3...5, 6...10])
+        // Overlapping parts merge, parts outside the trim don't matter
+        XCTAssertEqual(Timeline.kept(start: 1, end: 9, cuts: [Cut(start: 2, end: 4), Cut(start: 3, end: 5), Cut(start: 9.5, end: 12)]),
+                       [1...2, 5...9])
+        XCTAssertEqual(Timeline.kept(start: 0, end: 4, cuts: [Cut(start: 0, end: 4)]), [])
+        XCTAssertEqual(Timeline.length([0...2, 3...5]), 4)
+        XCTAssertEqual(Timeline.sourceTime(2.5, in: [0...2, 3...5]), 3.5)
+        XCTAssertEqual(Timeline.cut(at: 2.5, in: cuts)?.start, 2)
+        XCTAssertNil(Timeline.cut(at: 4, in: cuts))
+    }
+
+    func testMiddleCutsSpliceWithFilters() {
+        var settings = ConversionSettings(); settings.speed = 2
+        let spec = JobSpec(input: URL(fileURLWithPath: "/in/a.mov"), output: URL(fileURLWithPath: "/out/a.mp4"),
+                           settings: settings, trimStart: 1, trimEnd: 9, media: media,
+                           cuts: [Cut(start: 3, end: 4), Cut(start: 6, end: 7)])
+        let a = FFmpegCommand.arguments(spec)
+        XCTAssertFalse(a.contains("-ss"), "pieces are cut by the filter, not by seeking")
+        let graph = a[a.firstIndex(of: "-filter_complex")! + 1]
+        XCTAssertTrue(graph.contains("trim=start=1:end=3") && graph.contains("trim=start=4:end=6") && graph.contains("trim=start=7:end=9"))
+        XCTAssertTrue(graph.contains("concat=n=3:v=1:a=1[vj][aj]"))
+        XCTAssertTrue(graph.contains("[aj]atempo=2[aout]"))
+        XCTAssertTrue(a.contains("[vout]") && a.contains("[aout]"))
+        XCTAssertEqual(FFmpegCommand.expectedDuration(spec), 3, "6 s kept at 2×")
+    }
+
+    func testEdgeCutsBecomeATrim() {
+        let spec = JobSpec(input: URL(fileURLWithPath: "/in/a.mov"), output: URL(fileURLWithPath: "/out/a.mp4"),
+                           settings: ConversionSettings(), media: media, cuts: [Cut(start: 0, end: 2), Cut(start: 8, end: 10)])
+        let a = FFmpegCommand.arguments(spec)
+        XCTAssertFalse(a.contains("-filter_complex"))
+        XCTAssertEqual(a[a.firstIndex(of: "-ss")! + 1], "2")
+        XCTAssertEqual(a[a.firstIndex(of: "-t")! + 1], "6")
+        XCTAssertEqual(FFmpegCommand.expectedDuration(spec), 6)
+    }
+
+    func testCopyModeReencodesWhenSplicing() {
+        var settings = ConversionSettings(); settings.codec = .copy
+        let spec = JobSpec(input: URL(fileURLWithPath: "/in/a.mov"), output: URL(fileURLWithPath: "/out/a.mp4"),
+                           settings: settings, media: media, cuts: [Cut(start: 4, end: 5)])
+        XCTAssertTrue(FFmpegCommand.arguments(spec).contains("libx264"))
+        XCTAssertTrue(FFmpegCommand.notes(spec).contains { $0.contains("re-encode") })
+    }
+
+    func testEverythingRemovedIsBlocked() {
+        let spec = JobSpec(input: URL(fileURLWithPath: "/in/a.mov"), output: URL(fileURLWithPath: "/out/a.mp4"),
+                           settings: ConversionSettings(), media: media, cuts: [Cut(start: 0, end: 10)])
+        XCTAssertNotNil(FFmpegCommand.blockingProblem(spec))
+    }
+}
+
 final class PresetTests: XCTestCase {
     func testPartialSettingsDecode() throws {
         let s = try JSONDecoder().decode(ConversionSettings.self, from: Data(#"{"format":"gif","crf":30}"#.utf8))

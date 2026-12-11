@@ -161,3 +161,57 @@ public enum TimeFormat {
         return total
     }
 }
+
+/// A part of the video to leave out, in seconds of the original.
+public struct Cut: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var start: Double
+    public var end: Double
+
+    public init(start: Double, end: Double, id: UUID = UUID()) {
+        self.id = id
+        self.start = start
+        self.end = end
+    }
+
+    public var length: Double { max(0, end - start) }
+}
+
+/// The parts of a video that are kept: the trimmed range, minus the parts removed from it.
+public enum Timeline {
+    /// The kept pieces in order. Overlapping removed parts merge, and slivers under 0.05 s are dropped.
+    public static func kept(start: Double, end: Double, cuts: [Cut]) -> [ClosedRange<Double>] {
+        guard end > start else { return [] }
+        var pieces: [ClosedRange<Double>] = [start...end]
+        for cut in cuts where cut.end > cut.start {
+            pieces = pieces.flatMap { piece -> [ClosedRange<Double>] in
+                if cut.end <= piece.lowerBound || cut.start >= piece.upperBound { return [piece] }
+                var left: [ClosedRange<Double>] = []
+                if cut.start > piece.lowerBound { left.append(piece.lowerBound...cut.start) }
+                if cut.end < piece.upperBound { left.append(cut.end...piece.upperBound) }
+                return left
+            }
+        }
+        return pieces.filter { $0.upperBound - $0.lowerBound >= 0.05 }
+    }
+
+    public static func length(_ pieces: [ClosedRange<Double>]) -> Double {
+        pieces.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
+    }
+
+    /// The time in the original for a time on the kept timeline (0 ... length).
+    public static func sourceTime(_ t: Double, in pieces: [ClosedRange<Double>]) -> Double {
+        var left = max(0, t)
+        for piece in pieces {
+            let length = piece.upperBound - piece.lowerBound
+            if left <= length { return piece.lowerBound + left }
+            left -= length
+        }
+        return pieces.last?.upperBound ?? t
+    }
+
+    /// The removed part containing `t`, if any.
+    public static func cut(at t: Double, in cuts: [Cut]) -> Cut? {
+        cuts.first { t >= $0.start && t < $0.end }
+    }
+}

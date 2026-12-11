@@ -177,6 +177,40 @@ final class VideoExporterTests: XCTestCase {
         XCTAssertEqual(props?[kCGImagePropertyPixelHeight] as? Int, 120)
     }
 
+    func testRemovedPartsAreLeftOut() async throws {
+        let input = try await makeMovie(seconds: 3)
+        let out = dir.appendingPathComponent("spliced.mp4")
+        try await VideoExporter.export(ExportRequest(input: input, output: out, settings: ConversionSettings(),
+                                                     cuts: [Cut(start: 0.5, end: 1), Cut(start: 2, end: 2.5)]))
+        let result = try await info(out)
+        XCTAssertEqual(result.duration, 2, accuracy: 0.1, "3 s minus two half-second parts")
+        XCTAssertEqual(result.audio, 1)
+
+        var copy = ConversionSettings()
+        copy.codec = .copy
+        XCTAssertFalse(VideoExporter.isPassthrough(copy, cuts: [Cut(start: 1, end: 2)]), "splicing needs a re-encode")
+
+        var gif = ConversionSettings()
+        gif.format = .gif
+        gif.fps = 10
+        let gifOut = dir.appendingPathComponent("spliced.gif")
+        try await VideoExporter.export(ExportRequest(input: input, output: gifOut, settings: gif, cuts: [Cut(start: 1, end: 2)]))
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(gifOut as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetCount(source), 20, "2 s kept at 10 fps")
+    }
+
+    func testRemovingEverythingIsRejected() async throws {
+        let input = try await makeMovie(seconds: 1)
+        let out = dir.appendingPathComponent("none.mp4")
+        do {
+            try await VideoExporter.export(ExportRequest(input: input, output: out, settings: ConversionSettings(),
+                                                         cuts: [Cut(start: 0, end: 1)]))
+            XCTFail("should throw")
+        } catch let error as ExportError {
+            XCTAssertEqual(error, .nothingLeft)
+        }
+    }
+
     func testEmptyTrimIsRejected() async throws {
         let input = try await makeMovie(seconds: 1)
         let out = dir.appendingPathComponent("none.mp4")

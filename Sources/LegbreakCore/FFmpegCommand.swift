@@ -7,15 +7,24 @@ public struct JobSpec: Sendable {
     public var trimStart: Double
     public var trimEnd: Double?
     public var media: MediaInfo
+    /// Parts to leave out, inside the trimmed range.
+    public var cuts: [Cut]
 
     public init(input: URL, output: URL, settings: ConversionSettings, trimStart: Double = 0,
-                trimEnd: Double? = nil, media: MediaInfo = MediaInfo()) {
+                trimEnd: Double? = nil, media: MediaInfo = MediaInfo(), cuts: [Cut] = []) {
         self.input = input
         self.output = output
         self.settings = settings
         self.trimStart = trimStart
         self.trimEnd = trimEnd
         self.media = media
+        self.cuts = cuts
+    }
+
+    /// The kept pieces, or nil when the length isn't known yet.
+    public var pieces: [ClosedRange<Double>]? {
+        guard let end = trimEnd ?? media.duration else { return nil }
+        return Timeline.kept(start: max(0, trimStart), end: end, cuts: cuts)
     }
 }
 
@@ -30,28 +39,51 @@ public enum FFmpegCommand {
 
     public static func isCopy(_ s: ConversionSettings) -> Bool { s.codec == .copy && s.format != .gif }
 
+    /// Removed parts that only shorten the ends become a plain trim, so the simple, fast command is used.
+    /// When parts come out of the middle, copying isn't possible, so it re-encodes with H.264.
+    public static func resolved(_ spec: JobSpec) -> JobSpec {
+        guard !spec.cuts.isEmpty, let pieces = spec.pieces, !pieces.isEmpty else { return spec }
+        var r = spec
+        if pieces.count == 1, let only = pieces.first {
+            r.cuts = []
+            r.trimStart = only.lowerBound
+            let end = spec.trimEnd ?? spec.media.duration ?? only.upperBound
+            r.trimEnd = only.upperBound >= end - 0.001 ? spec.trimEnd : only.upperBound
+        } else if r.settings.codec == .copy {
+            r.settings.codec = .h264
+        }
+        return r
+    }
+
+    /// The pieces kept when parts come out of the middle, or nil for a single range.
+    static func splicedPieces(_ spec: JobSpec) -> [ClosedRange<Double>]? {
+        guard !spec.cuts.isEmpty, let pieces = spec.pieces, pieces.count > 1 else { return nil }
+        return pieces
+    }
+
     /// `progress: false` leaves out the flags the app needs for its progress bar (for the copyable command).
     public static func arguments(_ spec: JobSpec, progress: Bool = true) -> [String] {
+        let spec = resolved(spec)
         let s = spec.settings
         let gif = s.format == .gif
         let copy = isCopy(s)
         let speed = max(0.1, s.speed)
+        let spliced = splicedPieces(spec)
 
         var a = ["-hide_banner", "-nostdin", "-y"]
         if progress { a += ["-loglevel", "error", "-nostats", "-progress", "pipe:1"] }
 
-        let start = max(0, spec.trimStart)
-        if start > 0 { a += ["-ss", num(start)] }
-        if let end = spec.trimEnd, end > start { a += ["-t", num(end - start)] }
+        if spliced == nil {
+            let start = max(0, spec.trimStart)
+            if start > 0 { a += ["-ss", num(start)] }
+            if let end = spec.trimEnd, end > start { a += ["-t", num(end - start)] }
+        }
         a += ["-i", spec.input.path]
-
-        a += ["-map", "0:v:0"]
         let keepAudio = !s.removeAudio && !gif && spec.media.hasAudio
-        if keepAudio { a += ["-map", "0:a?"] }
 
         // Video filters
+        var chain: [String] = []
         if !copy {
-            var chain: [String] = []
             if speed != 1 { chain.append("setpts=PTS/\(num(speed))") }
             if let fps = outputFPS(spec) { chain.append("fps=\(num(fps))") }
             if s.maxHeight > 0 {
@@ -61,11 +93,36 @@ public enum FFmpegCommand {
                 // Odd sizes (e.g. a screen region) are rejected by H.264/HEVC, so pad by 1px
                 chain.append("pad=ceil(iw/2)*2:ceil(ih/2)*2")
             }
-            var graph = chain.joined(separator: ",")
-            if gif {
-                let palette = "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a"
-                graph = graph.isEmpty ? palette : graph + "," + palette
+        }
+        let palette = "split[pa][pb];[pa]palettegen=stats_mode=diff[pp];[pb][pp]paletteuse=dither=sierra2_4a"
+
+        if let pieces = spliced {
+            // Cut each kept piece out, join them, then apply the usual filters to the result
+            var graph: [String] = []
+            var inputs = ""
+            for (i, piece) in pieces.enumerated() {
+                let range = "start=\(num(piece.lowerBound)):end=\(num(piece.upperBound))"
+                graph.append("[0:v:0]trim=\(range),setpts=PTS-STARTPTS[v\(i)]")
+                inputs += "[v\(i)]"
+                if keepAudio {
+                    graph.append("[0:a:0]atrim=\(range),asetpts=PTS-STARTPTS[a\(i)]")
+                    inputs += "[a\(i)]"
+                }
             }
+            graph.append("\(inputs)concat=n=\(pieces.count):v=1:a=\(keepAudio ? 1 : 0)[vj]" + (keepAudio ? "[aj]" : ""))
+            var video = chain
+            if gif { video.append(palette) }
+            graph.append("[vj]" + (video.isEmpty ? "null" : video.joined(separator: ",")) + "[vout]")
+            if keepAudio {
+                graph.append("[aj]" + (speed != 1 ? atempo(speed).joined(separator: ",") : "anull") + "[aout]")
+            }
+            a += ["-filter_complex", graph.joined(separator: ";"), "-map", "[vout]"]
+            if keepAudio { a += ["-map", "[aout]"] }
+        } else {
+            a += ["-map", "0:v:0"]
+            if keepAudio { a += ["-map", "0:a?"] }
+            var graph = chain.joined(separator: ",")
+            if gif { graph = graph.isEmpty ? palette : graph + "," + palette }
             if !graph.isEmpty { a += ["-vf", graph] }
         }
 
@@ -94,7 +151,9 @@ public enum FFmpegCommand {
 
         // Audio
         if keepAudio {
-            if copy {
+            if spliced != nil {
+                a += ["-c:a", "aac", "-b:a", "192k"]
+            } else if copy {
                 a += (spec.media.audioIsAAC || s.format == .mov) ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k"]
             } else if speed != 1 {
                 a += ["-af", atempo(speed).joined(separator: ","), "-c:a", "aac", "-b:a", "192k"]
@@ -144,6 +203,8 @@ public enum FFmpegCommand {
 
     /// Length of the finished file, used for the progress bar.
     public static func expectedDuration(_ spec: JobSpec) -> Double? {
+        let spec = resolved(spec)
+        if let pieces = splicedPieces(spec) { return Timeline.length(pieces) / max(0.1, spec.settings.speed) }
         guard let end = spec.trimEnd ?? spec.media.duration else { return nil }
         let d = end - max(0, spec.trimStart)
         guard d > 0 else { return nil }
@@ -152,6 +213,10 @@ public enum FFmpegCommand {
 
     public static func notes(_ spec: JobSpec) -> [String] {
         var n: [String] = []
+        if isCopy(spec.settings), splicedPieces(spec) != nil {
+            n.append("Removing parts from the middle needs a re-encode, so this uses H.264.")
+        }
+        let spec = resolved(spec)
         let s = spec.settings
         if isCopy(s) {
             if s.speed != 1 || s.maxHeight > 0 || s.fps > 0 {
@@ -168,6 +233,7 @@ public enum FFmpegCommand {
     /// A problem that stops the conversion from running at all, or nil when it can run.
     public static func blockingProblem(_ spec: JobSpec) -> String? {
         if let end = spec.trimEnd, end <= spec.trimStart { return "The end of the trim must be after the start." }
+        if !spec.cuts.isEmpty, spec.pieces?.isEmpty == true { return "Nothing is left once the removed parts are taken out." }
         return nil
     }
 
