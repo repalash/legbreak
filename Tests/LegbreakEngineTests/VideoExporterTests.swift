@@ -38,20 +38,19 @@ final class VideoExporterTests: XCTestCase {
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
 
-        for i in 0..<(seconds * 30) {
-            while !video.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
-            var buffer: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
-            CVPixelBufferLockBaseAddress(buffer!, [])
-            memset(CVPixelBufferGetBaseAddress(buffer!), Int32(i * 4 % 255), CVPixelBufferGetDataSize(buffer!))
-            CVPixelBufferUnlockBaseAddress(buffer!, [])
-            adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
-        }
-        video.markAsFinished()
-
-        // One second of 440 Hz at a time, as 16-bit mono PCM
+        // Interleave a second of video with a second of audio, as AVAssetWriter expects
         let rate = 44_100.0
         for second in 0..<seconds {
+            for i in (second * 30)..<((second + 1) * 30) {
+                while !video.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+                var buffer: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+                CVPixelBufferLockBaseAddress(buffer!, [])
+                memset(CVPixelBufferGetBaseAddress(buffer!), Int32(i * 4 % 255), CVPixelBufferGetDataSize(buffer!))
+                CVPixelBufferUnlockBaseAddress(buffer!, [])
+                adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
+            }
+            // One second of 440 Hz as 16-bit mono PCM
             while !audio.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
             let frames = Int(rate)
             var samples = [Int16](repeating: 0, count: frames)
@@ -75,6 +74,7 @@ final class VideoExporterTests: XCTestCase {
                 packetDescriptions: nil, sampleBufferOut: &sample)
             audio.append(sample!)
         }
+        video.markAsFinished()
         audio.markAsFinished()
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed, writer.error?.localizedDescription ?? "")
