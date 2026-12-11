@@ -38,39 +38,38 @@ final class VideoExporterTests: XCTestCase {
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
 
-        // Interleave a second of video with a second of audio, as AVAssetWriter expects
+        // Interleave each video frame with its 1/30 s of audio, as AVAssetWriter expects
         let rate = 44_100.0
-        for second in 0..<seconds {
-            for i in (second * 30)..<((second + 1) * 30) {
-                while !video.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
-                var buffer: CVPixelBuffer?
-                CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
-                CVPixelBufferLockBaseAddress(buffer!, [])
-                memset(CVPixelBufferGetBaseAddress(buffer!), Int32(i * 4 % 255), CVPixelBufferGetDataSize(buffer!))
-                CVPixelBufferUnlockBaseAddress(buffer!, [])
-                adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
-            }
-            // One second of 440 Hz as 16-bit mono PCM
+        let perFrame = Int(rate) / 30
+        var format = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM,
+                                                 mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+                                                 mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2,
+                                                 mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var description: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0,
+                                       magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
+        for i in 0..<(seconds * 30) {
+            while !video.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+            CVPixelBufferLockBaseAddress(buffer!, [])
+            memset(CVPixelBufferGetBaseAddress(buffer!), Int32(i * 4 % 255), CVPixelBufferGetDataSize(buffer!))
+            CVPixelBufferUnlockBaseAddress(buffer!, [])
+            adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: 30))
+
+            // A 440 Hz tone, as 16-bit mono PCM
             while !audio.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
-            let frames = Int(rate)
-            var samples = [Int16](repeating: 0, count: frames)
-            for n in 0..<frames { samples[n] = Int16(sin(Double(n) / rate * 2 * .pi * 440) * 8000) }
-            var format = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM,
-                                                     mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
-                                                     mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2,
-                                                     mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
-            var description: CMAudioFormatDescription?
-            CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0,
-                                           magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
+            let first = i * perFrame
+            let samples = (0..<perFrame).map { Int16(sin(Double(first + $0) / rate * 2 * .pi * 440) * 8000) }
             var block: CMBlockBuffer?
-            let bytes = frames * 2
+            let bytes = perFrame * 2
             CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil,
                                                customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: 0, blockBufferOut: &block)
             samples.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: bytes) }
             var sample: CMSampleBuffer?
             CMAudioSampleBufferCreateReadyWithPacketDescriptions(
-                allocator: nil, dataBuffer: block!, formatDescription: description!, sampleCount: frames,
-                presentationTimeStamp: CMTime(value: CMTimeValue(second * frames), timescale: CMTimeScale(rate)),
+                allocator: nil, dataBuffer: block!, formatDescription: description!, sampleCount: perFrame,
+                presentationTimeStamp: CMTime(value: CMTimeValue(first), timescale: CMTimeScale(rate)),
                 packetDescriptions: nil, sampleBufferOut: &sample)
             audio.append(sample!)
         }
