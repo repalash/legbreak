@@ -139,6 +139,14 @@ struct EditorView: View {
                     }
                 }
             }
+            #if DEBUG
+            // For testing: `-LegbreakAutoExport` trims a little and exports straight away
+            if ProcessInfo.processInfo.arguments.contains("-LegbreakAutoExport") {
+                trimStart = min(1, length / 4)
+                trimEnd = max(trimStart + 0.5, length - 1)
+                job = library.export(clip, asset: loaded, settings: settings, trimStart: trimStart, trimEnd: trimEnd)
+            }
+            #endif
         } catch {
             loadError = error.localizedDescription
         }

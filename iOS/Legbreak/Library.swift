@@ -93,6 +93,10 @@ final class Library {
             settings = ConversionSettings()
         }
         saveToPhotos = defaults.object(forKey: "saveToPhotos") as? Bool ?? true
+        #if DEBUG
+        // Videos added to a simulator aren't screen recordings
+        if ProcessInfo.processInfo.arguments.contains("-LegbreakAllVideos") { source = .videos }
+        #endif
         reload()
     }
 
