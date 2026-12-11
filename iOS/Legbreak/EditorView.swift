@@ -243,8 +243,7 @@ struct EditorView: View {
                 cuts = [a, b]
                 selectedCut = b.id
                 tool = .cut
-                current = length * 0.5
-                player.seek(to: CMTime(seconds: current, preferredTimescale: 600))
+                seek(length * 0.5)
             }
             if args.contains("-LegbreakAutoExport") { startExport() }
             #endif
