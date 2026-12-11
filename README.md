@@ -27,6 +27,8 @@ engine, straight from your Photos.
 
 - **Trim** with a filmstrip timeline and yellow handles, like QuickTime. Type exact times, or press
   <kbd>I</kbd> / <kbd>O</kbd> to set the start and end at the playhead.
+- **Remove parts** from the middle: mark one or more sections and they're cut out, with the rest joined back
+  together. Preview playback already skips them.
 - **Speed up** 1.5×, 2×, 4× or any speed from 0.1× to 100×, with the audio pitch kept.
 - **Convert** to MP4, MOV or GIF with H.264, HEVC, the Mac's hardware encoders, or a lossless remux.
 - **Shrink** by choosing the quality, a maximum resolution and the frame rate.
@@ -60,7 +62,8 @@ Legbreak follows the system appearance; the screenshots here follow your GitHub 
 ## iPhone and iPad
 
 Legbreak for iOS opens on your latest screen recording: tap **Edit**, drag the yellow trim handles, and tap
-**Export**. The tool bar along the bottom sets the speed, the format (MP4, MOV or GIF), the size, the sound and the
+**Export**. To take out a section in the middle, use the **Cut** tool: **Remove Part** marks a red section at the
+playhead; drag its edges, add as many as you like, and tap × on one to bring it back. The tool bar along the bottom sets the speed, the format (MP4, MOV or GIF), the size, the sound and the
 quality, and remembers your choices for next time. The new video is saved to Photos and ready to share, and the
 original can go to Recently Deleted in the same step, or straight away if you just want a retake.
 
@@ -136,6 +139,7 @@ Legbreak needs macOS 14 Sonoma or later, on Apple silicon or Intel.
 | Add videos | <kbd>⌘O</kbd> |
 | Play / pause (click the video first) | <kbd>Space</kbd> |
 | Set start / end at the playhead | <kbd>I</kbd> / <kbd>O</kbd>, or <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
+| Remove a part at the playhead | <kbd>X</kbd>, or <kbd>⌥⌘X</kbd> |
 | Step one frame | <kbd>←</kbd> / <kbd>→</kbd> |
 | Convert | <kbd>⌘↩</kbd> |
 | Convert all waiting | <kbd>⇧⌘↩</kbd> |

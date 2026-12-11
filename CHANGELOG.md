@@ -5,6 +5,9 @@
 The first open-source release, renamed from QuickClip to Legbreak.
 
 ### Added
+- **Remove parts** from the middle of a video, as many as you like, on the Mac and on iPhone. They show as red
+  sections on the timeline that you can resize or bring back, and preview playback skips them. On the Mac, press X
+  or click Remove Part; on iPhone, use the Cut tool.
 - **Legbreak for iPhone and iPad**: opens on your latest screen recording, with a full-screen editor in the style
   of Photos (filmstrip trimmer, and a tool bar for speed, format, size, sound and quality); export to Photos or share. It can move the original to Recently Deleted after exporting, or without exporting.
   Built on a new AVFoundation export engine (`LegbreakEngine`), so it needs no FFmpeg.
