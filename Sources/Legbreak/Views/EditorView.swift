@@ -10,6 +10,7 @@ struct EditorView: View {
     var compact = false
 
     @State private var playback = Playback()
+    @State private var selectedCut: Cut.ID?
 
     private var duration: Double { job.media.duration ?? 0 }
     private var endValue: Double { job.trimEnd ?? duration }
@@ -25,10 +26,12 @@ struct EditorView: View {
             togglePlay: playback.togglePlay,
             markIn: { startBinding.wrappedValue = playback.current },
             markOut: { endBinding.wrappedValue = playback.current },
+            removePart: removePartAtPlayhead,
             resetTrim: { job.trimStart = 0; job.trimEnd = nil },
             isTrimmed: isTrimmed))
         .onAppear {
             playback.range = { [job] in job.trimStart...max(job.trimStart, job.trimEnd ?? job.media.duration ?? .infinity) }
+            playback.cuts = { [job] in job.cuts }
             if job.inputExists { playback.load(job.input) }
             #if DEBUG
             if Snapshots.isActive { playback.seek(Snapshots.playhead) }
@@ -149,6 +152,7 @@ struct EditorView: View {
         case .playPause: playback.togglePlay()
         case .markIn where !job.isActive: startBinding.wrappedValue = playback.current
         case .markOut where !job.isActive: endBinding.wrappedValue = playback.current
+        case .removePart where !job.isActive: removePartAtPlayhead()
         case .stepBack: playback.step(-1)
         case .stepForward: playback.step(1)
         default: break
@@ -172,7 +176,7 @@ struct EditorView: View {
                 .disabled(!job.inputExists)
 
                 TrimTimeline(url: job.input, duration: duration, start: startBinding, end: endBinding,
-                             current: playback.current, onSeek: playback.seek)
+                             cuts: $job.cuts, selectedCut: $selectedCut, current: playback.current, onSeek: playback.seek)
             }
 
             HStack(spacing: 6) {
@@ -180,6 +184,19 @@ struct EditorView: View {
                     .foregroundStyle(.primary)
                 + Text(" / " + TimeFormat.string(duration))
                     .foregroundStyle(.secondary)
+
+                Spacer(minLength: 16)
+
+                Button(action: removePartAtPlayhead) {
+                    Label(job.cuts.isEmpty ? "Remove Part" : "Remove Part (\(job.cuts.count))", systemImage: "scissors")
+                }
+                .buttonStyle(.borderless)
+                .help("Leave out a part around the playhead (X). Drag its red edges to adjust it.")
+                if !job.cuts.isEmpty {
+                    Button("Restore All") { job.cuts = []; selectedCut = nil }
+                        .buttonStyle(.borderless)
+                        .help("Bring back every removed part")
+                }
 
                 Spacer(minLength: 16)
 
@@ -200,6 +217,23 @@ struct EditorView: View {
             .font(.callout.monospacedDigit())
             .padding(.leading, 44)
         }
+    }
+
+    /// Marks a part around the playhead for removal; its edges can then be dragged.
+    private func removePartAtPlayhead() {
+        let t = min(max(playback.current, job.trimStart), endValue)
+        if let existing = Timeline.cut(at: t, in: job.cuts) {
+            selectedCut = existing.id
+            return
+        }
+        let half = max(0.25, min(1, (endValue - job.trimStart) * 0.05))
+        var start = max(job.trimStart, t - half), end = min(endValue, t + half)
+        if let before = job.cuts.filter({ $0.end <= t }).map(\.end).max() { start = max(start, before) }
+        if let after = job.cuts.filter({ $0.start >= t }).map(\.start).min() { end = min(end, after) }
+        guard end - start >= 0.1 else { return }
+        let cut = Cut(start: start, end: end)
+        job.cuts.append(cut)
+        selectedCut = cut.id
     }
 
     private func trimField(_ title: String, value: Binding<Double>, systemImage: String, help: String) -> some View {

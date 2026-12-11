@@ -14,6 +14,7 @@ final class Job: Identifiable {
     var presetID: UUID?
     var trimStart: Double = 0
     var trimEnd: Double?
+    var cuts: [Cut] = []        // parts to leave out
     var media = MediaInfo()
     var status: Status = .ready
     var progress: Double = 0
@@ -75,7 +76,7 @@ final class Job: Identifiable {
 
     var spec: JobSpec {
         JobSpec(input: input, output: FFmpegCommand.outputURL(for: input, settings: settings),
-                settings: settings, trimStart: trimStart, trimEnd: trimEnd, media: media)
+                settings: settings, trimStart: trimStart, trimEnd: trimEnd, media: media, cuts: cuts)
     }
 }
 

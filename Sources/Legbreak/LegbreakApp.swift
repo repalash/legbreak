@@ -32,6 +32,7 @@ struct EditorActions {
     var togglePlay: () -> Void
     var markIn: () -> Void
     var markOut: () -> Void
+    var removePart: () -> Void
     var resetTrim: () -> Void
     var isTrimmed: Bool
 }
@@ -74,6 +75,9 @@ struct ClipCommands: Commands {
                 .disabled(editor == nil)
             Button("Set End to Playhead") { editor?.markOut() }
                 .keyboardShortcut("]", modifiers: .command)
+                .disabled(editor == nil)
+            Button("Remove Part at Playhead") { editor?.removePart() }
+                .keyboardShortcut("x", modifiers: [.command, .option])
                 .disabled(editor == nil)
             Button("Reset Trim") { editor?.resetTrim() }
                 .disabled(editor?.isTrimmed != true)

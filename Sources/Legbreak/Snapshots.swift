@@ -45,6 +45,7 @@ enum Snapshots {
         sunset.settings.speed = 1.5
         sunset.trimStart = 1.8
         sunset.trimEnd = 9.6
+        sunset.cuts = [Cut(start: 3.4, end: 4.3), Cut(start: 6.6, end: 7.3)]
 
         for dark in [false, true] {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

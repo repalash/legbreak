@@ -4,11 +4,14 @@ import LegbreakCore
 
 /// A filmstrip of the video with a yellow trim frame, like QuickTime and Photos.
 /// Drag the handles to trim; click or drag anywhere else to move the playhead.
+/// Removed parts show in red: click one to select it, then drag its edges or click × to bring it back.
 struct TrimTimeline: View {
     let url: URL
     let duration: Double
     @Binding var start: Double
     @Binding var end: Double
+    @Binding var cuts: [Cut]
+    @Binding var selectedCut: Cut.ID?
     let current: Double
     var onSeek: (Double) -> Void
 
@@ -41,7 +44,18 @@ struct TrimTimeline: View {
                     .offset(x: handle, y: border)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline"))
-                        .onChanged { onSeek(time($0.location.x)) })
+                        .onChanged { onSeek(time($0.location.x)) }
+                        .onEnded { value in
+                            // A click on a removed part selects it; a click elsewhere clears the selection
+                            guard abs(value.translation.width) < 3 else { return }
+                            let hit = Timeline.cut(at: time(value.location.x), in: cuts)
+                            selectedCut = hit?.id == selectedCut ? nil : hit?.id
+                        })
+
+                // Only the part inside the trim matters
+                ForEach(cuts.filter { $0.end > start && $0.start < end }) { cut in
+                    removedPart(cut, x: x, time: time)
+                }
 
                 // Trim frame: top and bottom edges
                 Rectangle().fill(tint)
@@ -90,6 +104,68 @@ struct TrimTimeline: View {
             .coordinateSpace(name: "timeline")
         }
         .frame(height: height)
+    }
+
+    @ViewBuilder
+    private func removedPart(_ cut: Cut, x: (Double) -> CGFloat, time: @escaping (CGFloat) -> Double) -> some View {
+        let selected = cut.id == selectedCut
+        let left = x(max(cut.start, start)), width = max(3, x(min(cut.end, end)) - left)
+        ZStack {
+            Rectangle().fill(Color.red.opacity(selected ? 0.6 : 0.45))
+            Rectangle().strokeBorder(Color.red, lineWidth: selected ? 2 : 1)
+            if width > 18 {
+                Image(systemName: selected ? "xmark" : "scissors")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(Color.red, in: Circle())
+                    .contentShape(Circle())
+                    .onTapGesture { if selected { remove(cut) } else { selectedCut = cut.id } }
+                    .help(selected ? "Bring this part back" : "Select this removed part")
+            }
+        }
+        .frame(width: width, height: height - border * 2)
+        .offset(x: left, y: border)
+        .allowsHitTesting(width > 18)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Removed part, \(TimeFormat.string(cut.start)) to \(TimeFormat.string(cut.end))")
+
+        if selected {
+            cutHandle(at: left, help: "Drag to change where the removed part starts") { px in
+                let t = min(max(start, time(px)), cut.end - 0.1)
+                update(cut) { $0.start = t }
+                onSeek(t)
+            }
+            cutHandle(at: left + width, help: "Drag to change where the removed part ends") { px in
+                let t = max(min(end, time(px)), cut.start + 0.1)
+                update(cut) { $0.end = t }
+                onSeek(t)
+            }
+        }
+    }
+
+    private func cutHandle(at px: CGFloat, help: String, onDrag: @escaping (CGFloat) -> Void) -> some View {
+        Capsule()
+            .fill(.white)
+            .overlay(Capsule().strokeBorder(Color.red, lineWidth: 1.5))
+            .frame(width: 7, height: height + 4)
+            .contentShape(Rectangle().inset(by: -5))
+            .offset(x: px - 3.5, y: -2)
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged { onDrag($0.location.x) })
+            .help(help)
+    }
+
+    private func update(_ cut: Cut, _ change: (inout Cut) -> Void) {
+        guard let i = cuts.firstIndex(where: { $0.id == cut.id }) else { return }
+        change(&cuts[i])
+    }
+
+    private func remove(_ cut: Cut) {
+        cuts.removeAll { $0.id == cut.id }
+        selectedCut = nil
     }
 
     private func trimHandle(leading: Bool, tint: Color) -> some View {

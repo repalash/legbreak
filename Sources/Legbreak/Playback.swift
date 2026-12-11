@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import LegbreakCore
 
 /// The editor's player: current time, play state, and playing only inside the trimmed part.
 @MainActor
@@ -11,6 +12,8 @@ final class Playback {
 
     /// The trimmed range; playback stops at its end and restarts from its start.
     @ObservationIgnored var range: () -> ClosedRange<Double> = { 0...0 }
+    /// Parts to jump over while playing.
+    @ObservationIgnored var cuts: () -> [Cut] = { [] }
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var rateObservation: NSKeyValueObservation?
 
@@ -39,6 +42,9 @@ final class Playback {
         guard t.isFinite else { return }
         current = t
         if player.rate > 0, t >= range().upperBound - 0.01 { player.pause() }
+        if player.rate > 0, let cut = Timeline.cut(at: t, in: cuts()) {
+            player.seek(to: CMTime(seconds: cut.end, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
     }
 
     func seek(_ t: Double) {
@@ -63,12 +69,12 @@ final class Playback {
 }
 
 /// AVPlayerView without controls, which takes keyboard focus when clicked:
-/// Space plays and pauses, I and O set the trim, ← and → step a frame.
+/// Space plays and pauses, I and O set the trim, X removes a part at the playhead, ← and → step a frame.
 struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
     var onKey: (PlayerKey) -> Void
 
-    enum PlayerKey { case playPause, markIn, markOut, stepBack, stepForward }
+    enum PlayerKey { case playPause, markIn, markOut, removePart, stepBack, stepForward }
 
     func makeNSView(context: Context) -> KeyPlayerView {
         let view = KeyPlayerView()
@@ -106,6 +112,7 @@ struct PlayerView: NSViewRepresentable {
             case 0x20: onKey?(.playPause)
             case Int(("i" as UnicodeScalar).value): onKey?(.markIn)
             case Int(("o" as UnicodeScalar).value): onKey?(.markOut)
+            case Int(("x" as UnicodeScalar).value): onKey?(.removePart)
             case NSLeftArrowFunctionKey: onKey?(.stepBack)
             case NSRightArrowFunctionKey: onKey?(.stepForward)
             default: super.keyDown(with: event)

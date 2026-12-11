@@ -260,6 +260,19 @@ final class QueueTests: XCTestCase {
         check(store.selection != tJob.id, "selection moved on")
         UserDefaults.standard.removeObject(forKey: "skipTrashConfirmation")
 
+        // 14. Parts removed from the middle reach FFmpeg as a spliced filter graph
+        try? "".write(toFile: log, atomically: true, encoding: .utf8)
+        let sp = inDir.appendingPathComponent("Splice.mov"); try await makeVideo(sp, seconds: 3)
+        store.add([sp])
+        let spJob = store.jobs.last!
+        _ = await waitFor("probe") { spJob.media.duration != nil }
+        spJob.cuts = [Cut(start: 1, end: 1.5)]
+        check(abs((FFmpegCommand.expectedDuration(spJob.spec) ?? 0) - 2.5) < 0.05, "expected length counts the removed part")
+        store.enqueue(spJob)
+        _ = await waitFor("spliced done") { spJob.isFinished }
+        let splicedLog = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        check(spJob.status == .done && splicedLog.contains("concat=n=2"), "removed part sent to FFmpeg: \(spJob.message ?? "")")
+
         try? fm.removeItem(at: root)
     }
 }
