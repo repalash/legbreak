@@ -34,7 +34,7 @@ struct ExportSheet: View {
                         Text(note).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                HStack(spacing: 12) {
+                VStack(spacing: 10) {
                     if let output = job.output {
                         ShareLink(item: output) {
                             Label("Share", systemImage: "square.and.arrow.up")

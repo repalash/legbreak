@@ -51,7 +51,7 @@ struct EditorView: View {
         }
         .sheet(item: $job) { job in
             ExportSheet(job: job) { dismiss() }
-                .presentationDetents([.height(320)])
+                .presentationDetents([.height(380)])
                 .interactiveDismissDisabled(job.isRunning)
         }
         .task { await load() }
