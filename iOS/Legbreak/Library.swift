@@ -119,7 +119,7 @@ final class Library {
         options.fetchLimit = 500
         let result: PHFetchResult<PHAsset>
         if source == .recordings {
-            let albums = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumScreenRecordings, options: nil)
+            let albums = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: Self.screenRecordingsAlbum, options: nil)
             guard let album = albums.firstObject else { assets = []; return }
             result = PHAsset.fetchAssets(in: album, options: options)
         } else {
@@ -131,9 +131,15 @@ final class Library {
         assets = found
     }
 
-    /// Screen recordings carry their own media subtype.
+    // Photos has marked screen recordings since iOS 14, but the names for these values only appear in the
+    // newest SDKs, so they're spelled out to keep the app building with older Xcode versions.
+    /// `PHAssetCollectionSubtype.smartAlbumScreenRecordings`
+    nonisolated static let screenRecordingsAlbum = PHAssetCollectionSubtype(rawValue: 220)!
+    /// `PHAssetMediaSubtype.videoScreenRecording`
+    nonisolated static let screenRecordingSubtype = PHAssetMediaSubtype(rawValue: 1 << 19)
+
     nonisolated static func isScreenRecording(_ asset: PHAsset) -> Bool {
-        asset.mediaSubtypes.contains(.videoScreenRecording)
+        asset.mediaSubtypes.contains(screenRecordingSubtype)
     }
 
     /// Opens a Photos video for playing and exporting, downloading it from iCloud if needed.
