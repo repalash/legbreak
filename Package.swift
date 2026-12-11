@@ -1,8 +1,9 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
-// LegbreakCore holds everything that turns settings into an FFmpeg command. It only needs Foundation,
-// so it builds and tests on Linux too. The app itself is macOS-only (SwiftUI + AVKit).
+// LegbreakCore holds the settings, presets and the FFmpeg command builder. It only needs Foundation,
+// so it builds and tests on Linux too. LegbreakEngine converts with AVFoundation instead of FFmpeg, for the
+// iPhone and iPad app in iOS/. The Mac app is macOS-only (SwiftUI + AVKit).
 var products: [Product] = [
     .library(name: "LegbreakCore", targets: ["LegbreakCore"]),
     .executable(name: "legbreak-matrix", targets: ["legbreak-matrix"]),
@@ -16,7 +17,10 @@ var targets: [Target] = [
 
 #if os(macOS)
 products.append(.executable(name: "Legbreak", targets: ["Legbreak"]))
+products.append(.library(name: "LegbreakEngine", targets: ["LegbreakEngine"]))
 targets += [
+    .target(name: "LegbreakEngine", dependencies: ["LegbreakCore"]),
+    .testTarget(name: "LegbreakEngineTests", dependencies: ["LegbreakEngine", "LegbreakCore"]),
     .executableTarget(
         name: "Legbreak",
         dependencies: ["LegbreakCore"],
@@ -32,7 +36,7 @@ targets += [
 
 let package = Package(
     name: "Legbreak",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: products,
     targets: targets
 )
