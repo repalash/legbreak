@@ -27,6 +27,9 @@ final class VideoExporterTests: XCTestCase {
             kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height])
         let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000])
+        // Real-time inputs don't wait on each other, so writing frame by frame can't stall on interleaving
+        video.expectsMediaDataInRealTime = true
+        audio.expectsMediaDataInRealTime = true
         writer.add(video)
         writer.add(audio)
         writer.metadata = [{
