@@ -3,22 +3,46 @@ import Photos
 import UniformTypeIdentifiers
 import LegbreakCore
 
+/// Your latest recording up top, one tap from the editor; everything else in a grid below.
 struct HomeView: View {
     @Environment(Library.self) private var library
-    @State private var path: [Clip] = []
+    @State private var editing: Clip?
     @State private var importing = false
     @State private var importError: String?
+    @State private var showExports = false
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             content
-                .navigationTitle("Legbreak")
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { importing = true } label: { Label("Open a File", systemImage: "folder") }
+                .navigationTitle(library.source.rawValue)
+                .toolbarTitleMenu {
+                    @Bindable var library = library
+                    Picker("Show", selection: $library.source) {
+                        Label("Screen Recordings", systemImage: "record.circle").tag(Library.Source.recordings)
+                        Label("All Videos", systemImage: "video").tag(Library.Source.videos)
                     }
                 }
-                .navigationDestination(for: Clip.self) { EditorView(clip: $0) }
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { importing = true } label: { Label("Open from Files", systemImage: "folder") }
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if let job = library.jobs.first {
+                        ExportPill(job: job, count: library.jobs.count) { showExports = true }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(duration: 0.35), value: library.jobs.first?.id)
+        }
+        .fullScreenCover(item: $editing) { clip in
+            EditorView(clip: clip)
+        }
+        .sheet(isPresented: $showExports) {
+            ExportsList()
+                .presentationDetents([.medium, .large])
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.movie, .video, .quickTimeMovie, .mpeg4Movie]) { result in
             switch result {
@@ -36,18 +60,11 @@ struct HomeView: View {
 
     @ViewBuilder
     private var content: some View {
-        @Bindable var library = library
         switch library.authorization {
         case .notDetermined:
-            ContentUnavailableView {
-                Label("Your Screen Recordings", systemImage: "record.circle")
-            } description: {
-                Text("Legbreak shows your recent recordings so you can trim and export one in a couple of taps.")
-            } actions: {
-                Button("Allow Access to Photos") { Task { await library.requestAccess() } }
-                    .buttonStyle(.borderedProminent)
-                Button("Open a File Instead") { importing = true }
-            }
+            Welcome(
+                allow: { Task { await library.requestAccess() } },
+                openFile: { importing = true })
         case .denied, .restricted:
             ContentUnavailableView {
                 Label("No Access to Photos", systemImage: "photo.badge.exclamationmark")
@@ -58,53 +75,58 @@ struct HomeView: View {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
                 .buttonStyle(.borderedProminent)
-                Button("Open a File") { importing = true }
+                Button("Open from Files") { importing = true }
             }
         default:
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if !library.jobs.isEmpty { ExportsSection() }
-                    Picker("Show", selection: $library.source) {
-                        ForEach(Library.Source.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    grid
-                }
-                .padding(.vertical, 8)
+            if library.assets.isEmpty {
+                empty
+            } else {
+                library_
             }
-            .refreshable { library.reload() }
         }
     }
 
-    @ViewBuilder
-    private var grid: some View {
-        if library.assets.isEmpty {
-            ContentUnavailableView {
-                Label(library.source == .recordings ? "No Screen Recordings" : "No Videos",
-                      systemImage: library.source == .recordings ? "record.circle" : "video")
-            } description: {
-                Text(library.authorization == .limited
-                     ? "Legbreak can only see the videos you chose. You can choose more in Settings → Apps → Legbreak → Photos."
-                     : library.source == .recordings ? "Record your screen from Control Center, and it shows up here." : "Videos you take show up here.")
-            }
-            .padding(.top, 40)
-        } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) {
-                ForEach(library.assets, id: \.localIdentifier) { asset in
-                    NavigationLink(value: Clip(asset: asset)) {
-                        AssetThumbnail(asset: asset)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            Task { await library.deleteOriginal(Clip(asset: asset)) }
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+    private var library_: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if let latest = library.assets.first {
+                    LatestCard(asset: latest) { editing = Clip(asset: latest) }
+                        .padding(.horizontal, 16)
+                }
+                if library.assets.count > 1 {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Earlier")
+                            .font(.title3.weight(.semibold))
+                            .padding(.horizontal, 20)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 10)], spacing: 10) {
+                            ForEach(library.assets.dropFirst(), id: \.localIdentifier) { asset in
+                                Tile(asset: asset) { editing = Clip(asset: asset) }
+                            }
                         }
+                        .padding(.horizontal, 16)
                     }
                 }
             }
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .refreshable { library.reload() }
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            Label(library.source == .recordings ? "No Screen Recordings" : "No Videos",
+                  systemImage: library.source == .recordings ? "record.circle" : "video")
+        } description: {
+            if library.authorization == .limited {
+                Text("Legbreak can only see the videos you chose. Choose more in Settings → Apps → Legbreak → Photos.")
+            } else if library.source == .recordings {
+                Text("Start a recording from Control Center. When you stop, it shows up here.")
+            } else {
+                Text("Videos you take show up here.")
+            }
+        } actions: {
+            Button("Open from Files") { importing = true }
         }
     }
 
@@ -118,67 +140,196 @@ struct HomeView: View {
         try? FileManager.default.removeItem(at: copy)
         do {
             try FileManager.default.copyItem(at: url, to: copy)
-            path.append(Clip(file: copy))
+            editing = Clip(file: copy)
         } catch {
             importError = error.localizedDescription
         }
     }
 
-    /// For screenshots: `-LegbreakOpenFirst` opens the newest video.
+    /// For screenshots: `-LegbreakOpenFirst` opens the newest video in the editor.
     private func openFirstForScreenshots() {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-LegbreakOpenFirst"), let first = library.assets.first {
-            path = [Clip(asset: first)]
+            editing = Clip(asset: first)
         }
         #endif
     }
 }
 
-/// A square thumbnail with the length, like Photos.
-struct AssetThumbnail: View {
+// MARK: - Welcome
+
+private struct Welcome: View {
+    var allow: () -> Void
+    var openFile: () -> Void
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Spacer()
+            Image("Glyph")
+                .resizable()
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .shadow(color: .purple.opacity(0.35), radius: 18, y: 8)
+            VStack(spacing: 10) {
+                Text("Clip a recording in seconds")
+                    .font(.title2.weight(.bold))
+                    .multilineTextAlignment(.center)
+                Text("Legbreak opens on your latest screen recording. Trim it, speed it up or make a GIF, and it's saved back to Photos.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 32)
+            Spacer()
+            VStack(spacing: 12) {
+                Button(action: allow) {
+                    Text("Allow Access to Photos")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                Button("Open a File Instead", action: openFile)
+                    .font(.subheadline)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Cards and tiles
+
+/// The newest video, big, with an Edit button.
+private struct LatestCard: View {
     let asset: PHAsset
+    var open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            PhotoImage(asset: asset, size: CGSize(width: 900, height: 900))
+                .frame(height: 250)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.clear, .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    HStack(alignment: .bottom) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Latest")
+                                .font(.caption.weight(.semibold))
+                                .textCase(.uppercase)
+                                .foregroundStyle(.white.opacity(0.75))
+                            Text(relative)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.white)
+                            Text(TimeFormat.short(asset.duration))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                        Spacer()
+                        Label("Edit", systemImage: "scissors")
+                            .font(.headline)
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(.yellow, in: Capsule())
+                    }
+                    .padding(16)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .shadow(color: .black.opacity(0.15), radius: 14, y: 6)
+                .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Edit the latest video, \(relative), \(TimeFormat.short(asset.duration))")
+    }
+
+    private var relative: String {
+        guard let date = asset.creationDate else { return "Video" }
+        if Date().timeIntervalSince(date) < 60 { return "Just now" }
+        return date.formatted(.relative(presentation: .named)).capitalizedFirst
+    }
+}
+
+private struct Tile: View {
+    let asset: PHAsset
+    var open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Color(uiColor: .secondarySystemFill)
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .overlay { PhotoImage(asset: asset, size: CGSize(width: 360, height: 360)) }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    Text(TimeFormat.short(asset.duration))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.45), in: Capsule())
+                        .padding(6)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Video, \(TimeFormat.short(asset.duration)), \(asset.creationDate?.formatted() ?? "")")
+    }
+}
+
+/// A Photos thumbnail that fills its frame.
+struct PhotoImage: View {
+    let asset: PHAsset
+    let size: CGSize
     @State private var image: UIImage?
 
     var body: some View {
-        Color(uiColor: .secondarySystemFill)
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                }
+        GeometryReader { geo in
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .transition(.opacity)
+            } else {
+                Color(uiColor: .secondarySystemFill)
             }
-            .clipped()
-            .overlay(alignment: .bottomTrailing) {
-                Text(TimeFormat.short(asset.duration))
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 2)
-                    .padding(5)
-            }
-            .contentShape(Rectangle())
-            .accessibilityElement()
-            .accessibilityLabel("Video, \(TimeFormat.short(asset.duration)), \(asset.creationDate?.formatted() ?? "")")
-            .task(id: asset.localIdentifier) { image = await load() }
+        }
+        .task(id: asset.localIdentifier) {
+            let loaded = await Self.load(asset, size: size)
+            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+        }
     }
 
-    private func load() async -> UIImage? {
+    static func load(_ asset: PHAsset, size: CGSize) async -> UIImage? {
         let options = PHImageRequestOptions()
-        options.deliveryMode = .opportunistic
+        options.deliveryMode = .highQualityFormat
         options.isNetworkAccessAllowed = true
         options.resizeMode = .fast
-        let size = CGSize(width: 300, height: 300)
         return await withCheckedContinuation { continuation in
-            var resumed = false
-            PHImageManager.default().requestImage(for: asset, targetSize: size, contentMode: .aspectFill, options: options) { image, info in
-                // Opportunistic delivery can call back twice; take the final image
-                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                if !degraded, !resumed {
-                    resumed = true
-                    continuation.resume(returning: image)
-                }
+            PHImageManager.default().requestImage(for: asset, targetSize: size, contentMode: .aspectFill, options: options) { image, _ in
+                continuation.resume(returning: image)
             }
         }
     }
+}
+
+/// Shrinks a little while pressed.
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(duration: 0.25), value: configuration.isPressed)
+    }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
