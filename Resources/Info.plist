@@ -4,7 +4,7 @@
 <dict>
     <key>CFBundleName</key><string>Legbreak</string>
     <key>CFBundleDisplayName</key><string>Legbreak</string>
-    <key>CFBundleIdentifier</key><string>io.github.repalash.legbreak</string>
+    <key>CFBundleIdentifier</key><string>com.repalash.legbreak</string>
     <key>CFBundleExecutable</key><string>Legbreak</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>__VERSION__</string>
