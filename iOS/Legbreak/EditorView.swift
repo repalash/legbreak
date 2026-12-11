@@ -383,7 +383,7 @@ private struct ToolPanel: View {
         case .cut:
             Chip("Remove Part", symbol: "scissors", selected: false, action: removePart)
             if let id = selectedCut, cuts.contains(where: { $0.id == id }) {
-                Chip("Restore Part", symbol: "arrow.uturn.backward", selected: false) {
+                Chip("Restore", symbol: "arrow.uturn.backward", selected: false) {
                     withAnimation(.snappy(duration: 0.2)) {
                         cuts.removeAll { $0.id == id }
                         selectedCut = nil

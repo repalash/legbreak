@@ -50,7 +50,8 @@ struct TrimTimeline: View {
                             }
                         })
 
-                ForEach(cuts) { cut in
+                // Only the part inside the trim matters
+                ForEach(cuts.filter { $0.end > start && $0.start < end }) { cut in
                     removedPart(cut, x: x, time: time)
                 }
 
@@ -106,7 +107,7 @@ struct TrimTimeline: View {
     @ViewBuilder
     private func removedPart(_ cut: Cut, x: (Double) -> CGFloat, time: @escaping (CGFloat) -> Double) -> some View {
         let selected = cut.id == selectedCut
-        let left = x(cut.start), width = max(3, x(cut.end) - left)
+        let left = x(max(cut.start, start)), width = max(3, x(min(cut.end, end)) - left)
         let inner = height - border * 2
         ZStack {
             Rectangle().fill(Color.red.opacity(selected ? 0.6 : 0.45))
