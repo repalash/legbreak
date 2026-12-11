@@ -18,6 +18,8 @@ struct EditorView: View {
     @State private var current: Double = 0
     @State private var trimStart: Double = 0
     @State private var trimEnd: Double = 0
+    @State private var cuts: [Cut] = []
+    @State private var selectedCut: Cut.ID?
     @State private var settings = ConversionSettings()
     @State private var tool: Tool = .speed
     @State private var confirmDelete = false
@@ -32,14 +34,16 @@ struct EditorView: View {
                 .padding(.vertical, 8)
             if let asset, duration > 0 {
                 transport
-                TrimTimeline(asset: asset, duration: duration, start: $trimStart, end: $trimEnd, current: current, onSeek: seek)
+                TrimTimeline(asset: asset, duration: duration, start: $trimStart, end: $trimEnd, cuts: $cuts,
+                             selectedCut: $selectedCut, current: current, onSeek: seek)
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
             }
-            ToolPanel(tool: tool, settings: $settings, canDeleteOriginal: clip.asset != nil)
+            ToolPanel(tool: tool, settings: $settings, canDeleteOriginal: clip.asset != nil,
+                      cuts: $cuts, selectedCut: $selectedCut, removePart: removePartAtPlayhead)
                 .frame(height: 64)
                 .padding(.top, 10)
-            ToolBar(tool: $tool, settings: settings)
+            ToolBar(tool: $tool, settings: settings, cutCount: cuts.count)
         }
         .background(Color.black.ignoresSafeArea())
         .overlay { if let job { ExportOverlay(job: job, close: { self.job = nil }, finish: { dismiss() }) } }
@@ -166,10 +170,14 @@ struct EditorView: View {
         .padding(.horizontal, 16)
     }
 
+    private var keptLength: Double {
+        Timeline.length(Timeline.kept(start: trimStart, end: trimEnd, cuts: cuts))
+    }
+
     private var lengthSummary: String {
         guard duration > 0 else { return " " }
-        let kept = max(0, trimEnd - trimStart)
-        let out = VideoExporter.isPassthrough(settings) ? kept : kept / max(0.1, settings.speed)
+        let kept = keptLength
+        let out = VideoExporter.isPassthrough(settings, cuts: cuts) ? kept : kept / max(0.1, settings.speed)
         if abs(out - kept) > 0.05 { return "\(TimeFormat.short(kept)) → \(TimeFormat.short(out))" }
         return TimeFormat.short(kept)
     }
@@ -211,6 +219,10 @@ struct EditorView: View {
                     playing = player.rate > 0
                     guard playing else { return }
                     current = time.seconds
+                    // Jump over removed parts
+                    if let cut = Timeline.cut(at: current, in: cuts) {
+                        player.seek(to: CMTime(seconds: cut.end, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                    }
                     // Play only the kept part
                     if current >= trimEnd - 0.02 {
                         player.pause()
@@ -226,6 +238,14 @@ struct EditorView: View {
                 trimEnd = max(trimStart + 0.5, length - 2.2)
                 seek(trimStart + (trimEnd - trimStart) * 0.4)
             }
+            if args.contains("-LegbreakCuts") {
+                let a = Cut(start: length * 0.32, end: length * 0.42), b = Cut(start: length * 0.6, end: length * 0.68)
+                cuts = [a, b]
+                selectedCut = b.id
+                tool = .cut
+                current = length * 0.5
+                player.seek(to: CMTime(seconds: current, preferredTimescale: 600))
+            }
             if args.contains("-LegbreakAutoExport") { startExport() }
             #endif
         } catch {
@@ -238,7 +258,26 @@ struct EditorView: View {
         player.pause()
         withAnimation(.spring(duration: 0.35)) {
             job = library.export(clip, asset: asset, settings: settings,
-                                 trimStart: trimStart, trimEnd: trimEnd >= duration - 0.01 ? nil : trimEnd)
+                                 trimStart: trimStart, trimEnd: trimEnd >= duration - 0.01 ? nil : trimEnd, cuts: cuts)
+        }
+    }
+
+    /// Marks a part around the playhead for removal; its edges can then be dragged.
+    private func removePartAtPlayhead() {
+        let t = min(max(current, trimStart), trimEnd)
+        if let existing = Timeline.cut(at: t, in: cuts) {
+            selectedCut = existing.id
+            return
+        }
+        let half = max(0.25, min(1, (trimEnd - trimStart) * 0.08))
+        var start = max(trimStart, t - half), end = min(trimEnd, t + half)
+        if let before = cuts.filter({ $0.end <= t }).map(\.end).max() { start = max(start, before) }
+        if let after = cuts.filter({ $0.start >= t }).map(\.start).min() { end = min(end, after) }
+        guard end - start >= 0.1 else { return }
+        let cut = Cut(start: start, end: end)
+        withAnimation(.snappy(duration: 0.2)) {
+            cuts.append(cut)
+            selectedCut = cut.id
         }
     }
 }
@@ -246,11 +285,12 @@ struct EditorView: View {
 // MARK: - Tools
 
 enum Tool: String, CaseIterable, Identifiable {
-    case speed, format, size, sound, quality, more
+    case cut, speed, format, size, sound, quality, more
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
+        case .cut: return "scissors"
         case .speed: return "gauge.with.dots.needle.67percent"
         case .format: return "film"
         case .size: return "arrow.up.left.and.arrow.down.right"
@@ -261,8 +301,9 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 
     /// What the tool bar shows under the icon: the current value when it isn't the default.
-    func label(for s: ConversionSettings) -> String {
+    func label(for s: ConversionSettings, cuts: Int = 0) -> String {
         switch self {
+        case .cut: return cuts == 0 ? "Cut" : "\(cuts) Cut\(cuts == 1 ? "" : "s")"
         case .speed: return s.speed == 1 ? "Speed" : FFmpegCommand.num(s.speed) + "×"
         case .format: return s.format.label
         case .size: return s.maxHeight == 0 ? "Size" : "\(s.maxHeight)p"
@@ -281,6 +322,7 @@ enum Tool: String, CaseIterable, Identifiable {
 private struct ToolBar: View {
     @Binding var tool: Tool
     let settings: ConversionSettings
+    let cutCount: Int
 
     var body: some View {
         HStack(spacing: 0) {
@@ -292,7 +334,7 @@ private struct ToolBar: View {
                         Image(systemName: t == .sound && (settings.removeAudio || settings.format == .gif) ? "speaker.slash" : t.symbol)
                             .font(.system(size: 19, weight: .medium))
                             .frame(height: 22)
-                        Text(t.label(for: settings))
+                        Text(t.label(for: settings, cuts: cutCount))
                             .font(.caption2.weight(.medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -304,7 +346,7 @@ private struct ToolBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(t.rawValue.capitalized)
-                .accessibilityValue(t.label(for: settings))
+                .accessibilityValue(t.label(for: settings, cuts: cutCount))
                 .accessibilityAddTraits(tool == t ? .isSelected : [])
             }
         }
@@ -318,6 +360,9 @@ private struct ToolPanel: View {
     let tool: Tool
     @Binding var settings: ConversionSettings
     let canDeleteOriginal: Bool
+    @Binding var cuts: [Cut]
+    @Binding var selectedCut: Cut.ID?
+    var removePart: () -> Void
     @Environment(Library.self) private var library
 
     var body: some View {
@@ -336,6 +381,24 @@ private struct ToolPanel: View {
     @ViewBuilder
     private var chips: some View {
         switch tool {
+        case .cut:
+            Chip("Remove Part", symbol: "scissors", selected: false, action: removePart)
+            if let id = selectedCut, cuts.contains(where: { $0.id == id }) {
+                Chip("Restore Part", symbol: "arrow.uturn.backward", selected: false) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        cuts.removeAll { $0.id == id }
+                        selectedCut = nil
+                    }
+                }
+            }
+            if cuts.count > 1 {
+                Chip("Restore All", selected: false) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        cuts = []
+                        selectedCut = nil
+                    }
+                }
+            }
         case .speed:
             ForEach([0.5, 1, 1.5, 2, 4], id: \.self) { v in
                 Chip(FFmpegCommand.num(v) + "×", selected: settings.speed == v) { set { $0.speed = v } }
