@@ -78,13 +78,15 @@ struct EditorView: View {
                 .foregroundStyle(.white)
             Spacer()
             VStack(spacing: 1) {
-                Text(clip.title)
-                    .font(.subheadline.weight(.semibold))
                 Text(lengthSummary)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
+                    .font(.headline.monospacedDigit())
                     .contentTransition(.numericText())
+                    .animation(.default, value: lengthSummary)
+                Text(clip.created?.formatted(.dateTime.month(.abbreviated).day()) ?? clip.title)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
             }
+            .lineLimit(1)
             .foregroundStyle(.white)
             Spacer()
             if clip.asset != nil {

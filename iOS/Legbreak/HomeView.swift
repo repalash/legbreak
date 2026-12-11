@@ -15,15 +15,17 @@ struct HomeView: View {
         NavigationStack {
             content
                 .navigationTitle(library.source.rawValue)
-                .toolbarTitleMenu {
-                    @Bindable var library = library
-                    Picker("Show", selection: $library.source) {
-                        Label("Screen Recordings", systemImage: "record.circle").tag(Library.Source.recordings)
-                        Label("All Videos", systemImage: "video").tag(Library.Source.videos)
-                    }
-                }
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Menu {
+                            @Bindable var library = library
+                            Picker("Show", selection: $library.source) {
+                                Label("Screen Recordings", systemImage: "record.circle").tag(Library.Source.recordings)
+                                Label("All Videos", systemImage: "video").tag(Library.Source.videos)
+                            }
+                        } label: {
+                            Label("Show", systemImage: "line.3.horizontal.decrease")
+                        }
                         Button { importing = true } label: { Label("Open from Files", systemImage: "folder") }
                     }
                 }
