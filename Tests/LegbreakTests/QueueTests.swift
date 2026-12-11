@@ -267,7 +267,9 @@ final class QueueTests: XCTestCase {
         let spJob = store.jobs.last!
         _ = await waitFor("probe") { spJob.media.duration != nil }
         spJob.cuts = [Cut(start: 1, end: 1.5)]
-        check(abs((FFmpegCommand.expectedDuration(spJob.spec) ?? 0) - 2.5) < 0.05, "expected length counts the removed part")
+        let expected = 2.5 / spJob.settings.speed   // the default preset here may speed it up
+        check(abs((FFmpegCommand.expectedDuration(spJob.spec) ?? 0) - expected) < 0.05,
+              "expected length counts the removed part: \(FFmpegCommand.expectedDuration(spJob.spec) ?? -1)")
         store.enqueue(spJob)
         _ = await waitFor("spliced done") { spJob.isFinished }
         let splicedLog = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
