@@ -18,12 +18,15 @@ var targets: [Target] = [
 #if os(macOS)
 products.append(.executable(name: "Legbreak", targets: ["Legbreak"]))
 products.append(.library(name: "LegbreakEngine", targets: ["LegbreakEngine"]))
+products.append(.library(name: "LegbreakUI", targets: ["LegbreakUI"]))
 targets += [
     .target(name: "LegbreakEngine", dependencies: ["LegbreakCore"]),
+    // SwiftUI pieces shared by the Mac and iPhone apps
+    .target(name: "LegbreakUI", dependencies: ["LegbreakCore"]),
     .testTarget(name: "LegbreakEngineTests", dependencies: ["LegbreakEngine", "LegbreakCore"]),
     .executableTarget(
         name: "Legbreak",
-        dependencies: ["LegbreakCore"],
+        dependencies: ["LegbreakCore", "LegbreakUI"],
         linkerSettings: [.linkedFramework("AVKit")]
     ),
     .testTarget(

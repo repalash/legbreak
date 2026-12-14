@@ -13,9 +13,12 @@ struct TrimTimeline: View {
     @Binding var cuts: [Cut]
     @Binding var selectedCut: Cut.ID?
     let current: Double
+    var clock = FrameClock(fps: 30)
     var onSeek: (Double) -> Void
 
     @Environment(\.isEnabled) private var isEnabled
+    /// While dragging, a bubble over the playhead shows the exact time and frame.
+    @State private var dragging = false
     private let handle: CGFloat = 13
     private let border: CGFloat = 3
     private let height: CGFloat = 48
@@ -44,8 +47,9 @@ struct TrimTimeline: View {
                     .offset(x: handle, y: border)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline"))
-                        .onChanged { onSeek(time($0.location.x)) }
+                        .onChanged { scrub(time($0.location.x)) }
                         .onEnded { value in
+                            dragging = false
                             // A click on a removed part selects it; a click elsewhere clears the selection
                             guard abs(value.translation.width) < 3 else { return }
                             let hit = Timeline.cut(at: time(value.location.x), in: cuts)
@@ -75,12 +79,26 @@ struct TrimTimeline: View {
                     .offset(x: x(current) - 1.5, y: -4)
                     .allowsHitTesting(false)
 
+                if dragging {
+                    Text("\(TimeFormat.precise(current))  ·  frame \(clock.frame(at: current))")
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.separator))
+                        .fixedSize()
+                        .frame(width: 170)
+                        .offset(x: min(max(0, x(current) - 85), geo.size.width - 170), y: -32)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+
                 trimHandle(leading: true, tint: tint)
                     .offset(x: xs - handle)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged {
                         start = min(time($0.location.x + handle / 2), end - minLength)
-                        onSeek(start)
-                    })
+                        scrub(start)
+                    }.onEnded { _ in dragging = false })
                     .accessibilityElement()
                     .accessibilityLabel("Trim start")
                     .accessibilityValue(TimeFormat.string(start))
@@ -92,8 +110,8 @@ struct TrimTimeline: View {
                     .offset(x: xe)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged {
                         end = max(time($0.location.x - handle / 2), start + minLength)
-                        onSeek(end)
-                    })
+                        scrub(end)
+                    }.onEnded { _ in dragging = false })
                     .accessibilityElement()
                     .accessibilityLabel("Trim end")
                     .accessibilityValue(TimeFormat.string(end))
@@ -134,12 +152,12 @@ struct TrimTimeline: View {
             cutHandle(at: left, help: "Drag to change where the removed part starts") { px in
                 let t = min(max(start, time(px)), cut.end - 0.1)
                 update(cut) { $0.start = t }
-                onSeek(t)
+                scrub(t)
             }
             cutHandle(at: left + width, help: "Drag to change where the removed part ends") { px in
                 let t = max(min(end, time(px)), cut.start + 0.1)
                 update(cut) { $0.end = t }
-                onSeek(t)
+                scrub(t)
             }
         }
     }
@@ -154,8 +172,15 @@ struct TrimTimeline: View {
             .onHover { inside in
                 if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
             }
-            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline")).onChanged { onDrag($0.location.x) })
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("timeline"))
+                .onChanged { onDrag($0.location.x) }
+                .onEnded { _ in dragging = false })
             .help(help)
+    }
+
+    private func scrub(_ t: Double) {
+        if !dragging { dragging = true }
+        onSeek(t)
     }
 
     private func update(_ cut: Cut, _ change: (inout Cut) -> Void) {

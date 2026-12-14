@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import LegbreakCore
+import LegbreakUI
 
 /// The video with its trim timeline, settings in the inspector, and status with actions along the bottom.
 struct EditorView: View {
@@ -11,8 +12,13 @@ struct EditorView: View {
 
     @State private var playback = Playback()
     @State private var selectedCut: Cut.ID?
+    @State private var cropping = false
+    @State private var cropAspect: CropAspect = .free
+    @AppStorage("timeUnit") private var unit: TimeUnit = .time
 
     private var duration: Double { job.media.duration ?? 0 }
+    private var clock: FrameClock { FrameClock(fps: job.media.frameRate) }
+    private var pictureSize: CGSize { CGSize(width: job.media.width ?? 16, height: job.media.height ?? 9) }
     private var endValue: Double { job.trimEnd ?? duration }
     private var isTrimmed: Bool { job.trimStart > 0 || job.trimEnd != nil }
 
@@ -27,6 +33,10 @@ struct EditorView: View {
             markIn: { startBinding.wrappedValue = playback.current },
             markOut: { endBinding.wrappedValue = playback.current },
             removePart: removePartAtPlayhead,
+            restoreParts: { job.cuts = []; selectedCut = nil },
+            hasRemovedParts: !job.cuts.isEmpty,
+            toggleCrop: { withAnimation(.snappy(duration: 0.2)) { cropping.toggle() } },
+            isCropping: cropping,
             resetTrim: { job.trimStart = 0; job.trimEnd = nil },
             isTrimmed: isTrimmed))
         .onAppear {
@@ -34,7 +44,10 @@ struct EditorView: View {
             playback.cuts = { [job] in job.cuts }
             if job.inputExists { playback.load(job.input) }
             #if DEBUG
-            if Snapshots.isActive { playback.seek(Snapshots.playhead) }
+            if Snapshots.isActive {
+                playback.seek(Snapshots.playhead)
+                cropping = Snapshots.cropEditing && job.crop != nil
+            }
             #endif
         }
         .onDisappear { playback.unload() }
@@ -114,7 +127,7 @@ struct EditorView: View {
                 PlayerView(player: playback.player, onKey: handleKey)
                     .overlay { snapshotPoster }
                     .overlay {
-                        if !playback.isPlaying && duration > 0 {
+                        if !playback.isPlaying && duration > 0 && !cropping {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 26, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -134,10 +147,82 @@ struct EditorView: View {
             }
         }
         .aspectRatio(aspect, contentMode: .fit)
+        .overlay {
+            if job.inputExists && (cropping || job.crop != nil) {
+                CropOverlay(crop: cropBinding, aspect: cropAspect.ratio, pictureSize: pictureSize,
+                            editing: cropping && !job.isActive, handleSize: 14)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if job.inputExists && duration > 0 && !job.isActive { cropButton.padding(10) }
+        }
+        .overlay(alignment: .bottom) {
+            if cropping && !job.isActive { cropBar.padding(12).transition(.opacity.combined(with: .move(edge: .bottom))) }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: Crop
+
+    private var cropBinding: Binding<CropRect> {
+        Binding(get: { job.crop ?? .full }, set: { job.crop = $0.isFull ? nil : $0 })
+    }
+
+    private var cropButton: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { cropping.toggle() }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: cropping ? "checkmark" : "crop")
+                Text(cropping ? "Done" : cropLabel)
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(.black.opacity(0.45), in: Capsule())
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(cropping ? "Finish cropping (⌥⌘C)" : "Crop the picture: drag the edges or corners (⌥⌘C)")
+    }
+
+    private var cropLabel: String {
+        guard let crop = job.crop else { return "Crop" }
+        let px = crop.pixels(width: Int(pictureSize.width), height: Int(pictureSize.height))
+        return "\(px.width)×\(px.height)"
+    }
+
+    private var cropBar: some View {
+        HStack(spacing: 10) {
+            Picker("Aspect Ratio", selection: Binding(get: { cropAspect }, set: { aspect in
+                cropAspect = aspect
+                if let ratio = aspect.ratio {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        job.crop = CropRect.centered(aspect: ratio, in: (Double(pictureSize.width), Double(pictureSize.height)))
+                    }
+                }
+            })) {
+                ForEach(CropAspect.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Button("Reset") {
+                withAnimation(.snappy(duration: 0.2)) { job.crop = nil; cropAspect = .free }
+            }
+            .disabled(job.crop == nil)
+            Button("Done") { withAnimation(.snappy(duration: 0.2)) { cropping = false } }
+                .keyboardShortcut(.defaultAction)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.regularMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder
@@ -176,29 +261,58 @@ struct EditorView: View {
                 .disabled(!job.inputExists)
 
                 TrimTimeline(url: job.input, duration: duration, start: startBinding, end: endBinding,
-                             cuts: $job.cuts, selectedCut: $selectedCut, current: playback.current, onSeek: playback.seek)
+                             cuts: $job.cuts, selectedCut: $selectedCut, current: playback.current, clock: clock,
+                             onSeek: playback.seek)
+
+                Button(action: removePartAtPlayhead) {
+                    Image(systemName: "scissors")
+                        .font(.system(size: 15))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .topTrailing) {
+                            if !job.cuts.isEmpty {
+                                Text("\(job.cuts.count)")
+                                    .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .frame(minWidth: 14, minHeight: 14)
+                                    .background(Color.red, in: Capsule())
+                                    .offset(x: 3, y: -2)
+                            }
+                        }
+                }
+                .buttonStyle(.borderless)
+                .help("Remove a part around the playhead (X). Drag its red edges to adjust it; click × to bring it back.")
             }
 
             HStack(spacing: 6) {
-                Text(TimeFormat.string(playback.current))
-                    .foregroundStyle(.primary)
-                + Text(" / " + TimeFormat.string(duration))
-                    .foregroundStyle(.secondary)
+                Button { playback.step(-1) } label: { Image(systemName: "backward.frame") }
+                    .buttonStyle(.borderless)
+                    .help("Previous frame (←)")
+                Button { playback.step(1) } label: { Image(systemName: "forward.frame") }
+                    .buttonStyle(.borderless)
+                    .help("Next frame (→)")
 
-                Spacer(minLength: 16)
-
-                Button(action: removePartAtPlayhead) {
-                    Label(job.cuts.isEmpty ? "Remove Part" : "Remove Part (\(job.cuts.count))", systemImage: "scissors")
+                Group {
+                    Text(clock.format(playback.current, unit))
+                        .foregroundStyle(.primary)
+                    + Text(" / " + clock.format(duration, unit))
+                        .foregroundStyle(.secondary)
+                    + Text(unit == .frames ? "" : "   frame \(clock.frame(at: playback.current))")
+                        .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.borderless)
-                .help("Leave out a part around the playhead (X). Drag its red edges to adjust it.")
-                if !job.cuts.isEmpty {
-                    Button("Restore All") { job.cuts = []; selectedCut = nil }
-                        .buttonStyle(.borderless)
-                        .help("Bring back every removed part")
-                }
+                .lineLimit(1)
+                .textSelection(.enabled)
+                .help("\(TimeFormat.precise(playback.current)) · frame \(clock.frame(at: playback.current)) · \(clock.timecode(playback.current)) at \(FFmpegCommand.num(clock.fps)) fps")
 
-                Spacer(minLength: 16)
+                Spacer(minLength: 12)
+
+                Picker("Units", selection: $unit) {
+                    ForEach(TimeUnit.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .controlSize(.small)
+                .help("Show and type times as a time, a frame number or a timecode")
 
                 trimField("Start", value: startBinding, systemImage: "arrow.right.to.line",
                           help: "Start at the playhead (⌘[ or I)")
@@ -215,7 +329,7 @@ struct EditorView: View {
                 .disabled(!isTrimmed)
             }
             .font(.callout.monospacedDigit())
-            .padding(.leading, 44)
+            .padding(.leading, 38)
         }
     }
 
@@ -238,7 +352,7 @@ struct EditorView: View {
 
     private func trimField(_ title: String, value: Binding<Double>, systemImage: String, help: String) -> some View {
         HStack(spacing: 2) {
-            TimeField(title: title, value: value)
+            TimeField(title: title, value: value, clock: clock, unit: unit)
             Button { value.wrappedValue = playback.current } label: { Image(systemName: systemImage) }
                 .buttonStyle(.borderless)
                 .help(help)
@@ -464,27 +578,30 @@ struct ActionBar: View {
 struct TimeField: View {
     let title: String
     @Binding var value: Double
+    var clock = FrameClock(fps: 30)
+    var unit: TimeUnit = .time
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(title, text: $text, prompt: Text("0:00.0"))
+        TextField(title, text: $text, prompt: Text(clock.format(0, unit)))
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .monospacedDigit()
             .multilineTextAlignment(.center)
-            .frame(width: 78)
+            .frame(width: unit == .frames ? 64 : 96)
             .focused($focused)
             .onSubmit(commit)
             .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-            .onChange(of: value) { _, v in if !focused { text = TimeFormat.string(v) } }
-            .onAppear { text = TimeFormat.string(value) }
+            .onChange(of: value) { _, v in if !focused { text = clock.format(v, unit) } }
+            .onChange(of: unit) { _, u in text = clock.format(value, u) }
+            .onAppear { text = clock.format(value, unit) }
             .accessibilityLabel(title)
-            .help(title)
+            .help("\(title): type a \(unit == .time ? "time like 1:05.5" : unit == .frames ? "frame number" : "timecode like 00:00:05:13")")
     }
 
     private func commit() {
-        if let v = TimeFormat.parse(text) { value = v }
-        text = TimeFormat.string(value)
+        if let v = clock.parse(text, unit) { value = v }
+        text = clock.format(value, unit)
     }
 }

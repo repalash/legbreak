@@ -52,6 +52,7 @@ enum Snapshots {
             let suffix = dark ? "-dark" : ""
 
             // Full layout
+            cropEditing = false
             UserDefaults.standard.set(false, forKey: "compactLayout")
             UserDefaults.standard.set(true, forKey: "showInspector")
             store.selection = sunset.id
@@ -74,6 +75,8 @@ enum Snapshots {
             }
             ocean.trimStart = 0.6
             ocean.trimEnd = 8.2
+            ocean.crop = CropRect(x: 0.18, y: 0.08, width: 0.56, height: 0.84)
+            cropEditing = true
             store.selection = ocean.id
             await capture(size: NSSize(width: 880, height: 790), to: outDir.appendingPathComponent("compact\(suffix).png"),
                           playhead: 3.2)
@@ -93,6 +96,7 @@ enum Snapshots {
     }
 
     static var playhead: Double = 0
+    static var cropEditing = false
 
     private static func capture(size: NSSize, to url: URL, playhead: Double, root: AnyView? = nil) async {
         Self.playhead = playhead

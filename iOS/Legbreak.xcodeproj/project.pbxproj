@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000101 /* LegbreakCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000201 /* LegbreakCore */; };
 		A10000000000000000000102 /* LegbreakEngine in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000202 /* LegbreakEngine */; };
+		A10000000000000000000103 /* LegbreakUI in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000203 /* LegbreakUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 			files = (
 				A10000000000000000000101 /* LegbreakCore in Frameworks */,
 				A10000000000000000000102 /* LegbreakEngine in Frameworks */,
+				A10000000000000000000103 /* LegbreakUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -74,6 +76,7 @@
 			packageProductDependencies = (
 				A10000000000000000000201 /* LegbreakCore */,
 				A10000000000000000000202 /* LegbreakEngine */,
+				A10000000000000000000203 /* LegbreakUI */,
 			);
 			productName = Legbreak;
 			productReference = A10000000000000000000301 /* Legbreak.app */;
@@ -293,6 +296,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000A01 /* XCLocalSwiftPackageReference ".." */;
 			productName = LegbreakEngine;
+		};
+		A10000000000000000000203 /* LegbreakUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000A01 /* XCLocalSwiftPackageReference ".." */;
+			productName = LegbreakUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

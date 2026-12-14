@@ -33,6 +33,10 @@ struct EditorActions {
     var markIn: () -> Void
     var markOut: () -> Void
     var removePart: () -> Void
+    var restoreParts: () -> Void
+    var hasRemovedParts: Bool
+    var toggleCrop: () -> Void
+    var isCropping: Bool
     var resetTrim: () -> Void
     var isTrimmed: Bool
 }
@@ -79,6 +83,13 @@ struct ClipCommands: Commands {
             Button("Remove Part at Playhead") { editor?.removePart() }
                 .keyboardShortcut("x", modifiers: [.command, .option])
                 .disabled(editor == nil)
+            Button("Restore Removed Parts") { editor?.restoreParts() }
+                .disabled(editor?.hasRemovedParts != true)
+            Divider()
+            Button(editor?.isCropping == true ? "Finish Cropping" : "Crop…") { editor?.toggleCrop() }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(editor == nil)
+            Divider()
             Button("Reset Trim") { editor?.resetTrim() }
                 .disabled(editor?.isTrimmed != true)
             Divider()

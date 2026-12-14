@@ -15,6 +15,7 @@ final class Job: Identifiable {
     var trimStart: Double = 0
     var trimEnd: Double?
     var cuts: [Cut] = []        // parts to leave out
+    var crop: CropRect?         // the part of the picture to keep
     var media = MediaInfo()
     var status: Status = .ready
     var progress: Double = 0
@@ -76,7 +77,7 @@ final class Job: Identifiable {
 
     var spec: JobSpec {
         JobSpec(input: input, output: FFmpegCommand.outputURL(for: input, settings: settings),
-                settings: settings, trimStart: trimStart, trimEnd: trimEnd, media: media, cuts: cuts)
+                settings: settings, trimStart: trimStart, trimEnd: trimEnd, media: media, cuts: cuts, crop: crop)
     }
 }
 
