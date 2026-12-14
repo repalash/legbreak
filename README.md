@@ -27,6 +27,9 @@ engine, straight from your Photos.
 
 - **Trim** with a filmstrip timeline and yellow handles, like QuickTime. Type exact times, or press
   <kbd>I</kbd> / <kbd>O</kbd> to set the start and end at the playhead.
+- **Crop** by dragging the edges or corners of a frame over the video, freely or at 1:1, 16:9, 9:16, 4:3 or 3:4.
+- **Frame-accurate:** see the exact time and frame number while you scrub, step frame by frame, and type the start
+  and end as a time, a frame number or a timecode.
 - **Remove parts** from the middle: mark one or more sections and they're cut out, with the rest joined back
   together. Preview playback already skips them.
 - **Speed up** 1.5×, 2×, 4× or any speed from 0.1× to 100×, with the audio pitch kept.
@@ -63,15 +66,17 @@ Legbreak follows the system appearance; the screenshots here follow your GitHub 
 
 Legbreak for iOS opens on your latest screen recording: tap **Edit**, drag the yellow trim handles, and tap
 **Export**. To take out a section in the middle, use the **Cut** tool: **Remove Part** marks a red section at the
-playhead; drag its edges, add as many as you like, and tap × on one to bring it back. The tool bar along the bottom sets the speed, the format (MP4, MOV or GIF), the size, the sound and the
+playhead; drag its edges, add as many as you like, and tap × on one to bring it back. The **Crop** tool puts a
+frame over the video to drag. Under the video, ◀ ▶ step one frame, and tapping the time switches it between a
+time, a frame number and a timecode. The tool bar along the bottom sets the speed, the format (MP4, MOV or GIF), the size, the sound and the
 quality, and remembers your choices for next time. The new video is saved to Photos and ready to share, and the
 original can go to Recently Deleted in the same step, or straight away if you just want a retake.
 
 <p align="center">
 <img src="docs/screenshots/ios/1-home.png" width="24%" alt="Home: the latest recording as a big card with an Edit button, and earlier videos in a grid">
-<img src="docs/screenshots/ios/2-editor.png" width="24%" alt="The full-screen editor: the video, a filmstrip with yellow trim handles, speed chips and a tool bar">
-<img src="docs/screenshots/ios/3-export.png" width="24%" alt="Export finished: Saved to Photos, with Share and Delete Original">
-<img src="docs/screenshots/ios/4-saved.png" width="24%" alt="Back home, a floating pill shows the saved export with a Share button">
+<img src="docs/screenshots/ios/2-editor.png" width="24%" alt="The full-screen editor: two removed parts in red on the filmstrip, the exact time and frame, and a tool bar">
+<img src="docs/screenshots/ios/3-crop.png" width="24%" alt="The Crop tool: a frame with corner handles and a thirds grid over the video, with aspect ratio chips">
+<img src="docs/screenshots/ios/4-export.png" width="24%" alt="Export finished: Saved to Photos, with Share and Delete Original">
 </p>
 
 It uses AVFoundation instead of FFmpeg, so encoding runs on the phone's media engine and there's nothing extra to
@@ -140,7 +145,8 @@ Legbreak needs macOS 14 Sonoma or later, on Apple silicon or Intel.
 | Play / pause (click the video first) | <kbd>Space</kbd> |
 | Set start / end at the playhead | <kbd>I</kbd> / <kbd>O</kbd>, or <kbd>⌘[</kbd> / <kbd>⌘]</kbd> |
 | Remove a part at the playhead | <kbd>X</kbd>, or <kbd>⌥⌘X</kbd> |
-| Step one frame | <kbd>←</kbd> / <kbd>→</kbd> |
+| Step one frame | <kbd>←</kbd> / <kbd>→</kbd>, or the ◀ ▶ buttons under the timeline |
+| Crop | <kbd>⌥⌘C</kbd>, or the Crop button on the video |
 | Convert | <kbd>⌘↩</kbd> |
 | Convert all waiting | <kbd>⇧⌘↩</kbd> |
 | Cancel | <kbd>⌘.</kbd> |

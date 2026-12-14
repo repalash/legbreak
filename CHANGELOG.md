@@ -5,6 +5,10 @@
 The first open-source release, renamed from QuickClip to Legbreak.
 
 ### Added
+- **Crop** by dragging a frame over the video (corners, edges, or the whole frame), free or at a fixed aspect
+  ratio, on the Mac and iPhone. Resizing applies to the cropped picture.
+- **Frame-accurate editing**: the exact time and frame number while scrubbing, frame-by-frame stepping, and start
+  and end times as a time, a frame number or a timecode (hh:mm:ss:ff).
 - **Remove parts** from the middle of a video, as many as you like, on the Mac and on iPhone. They show as red
   sections on the timeline that you can resize or bring back, and preview playback skips them. On the Mac, press X
   or click Remove Part; on iPhone, use the Cut tool.
