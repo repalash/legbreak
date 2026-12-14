@@ -215,8 +215,6 @@ struct EditorView: View {
                 withAnimation(.snappy(duration: 0.2)) { job.crop = nil; cropAspect = .free }
             }
             .disabled(job.crop == nil)
-            Button("Done") { withAnimation(.snappy(duration: 0.2)) { cropping = false } }
-                .keyboardShortcut(.defaultAction)
         }
         .controlSize(.small)
         .padding(.horizontal, 10)
