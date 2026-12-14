@@ -167,7 +167,7 @@ final class Library {
     /// Starts an export and returns its job, which shows its progress.
     @discardableResult
     func export(_ clip: Clip, asset: AVAsset, settings: ConversionSettings, trimStart: Double, trimEnd: Double?,
-                cuts: [Cut] = []) -> ExportJob {
+                cuts: [Cut] = [], crop: CropRect? = nil) -> ExportJob {
         let job = ExportJob(clip: clip, settings: settings)
         jobs.insert(job, at: 0)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
@@ -176,7 +176,7 @@ final class Library {
         let output = FFmpegCommand.uniqueURL(folder.appendingPathComponent(clip.baseName + suffix)
             .appendingPathExtension(VideoExporter.fileExtension(for: settings)))
         let request = ExportRequest(asset: asset, output: output, settings: settings, trimStart: trimStart, trimEnd: trimEnd,
-                                    cuts: cuts)
+                                    cuts: cuts, crop: crop)
         let save = saveToPhotos
 
         job.task = Task {

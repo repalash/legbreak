@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import LegbreakCore
 import LegbreakEngine
+import LegbreakUI
 
 /// Full-screen, dark edit mode like Photos: the video, a trimmer, and a tool bar along the bottom.
 struct EditorView: View {
@@ -20,6 +21,11 @@ struct EditorView: View {
     @State private var trimEnd: Double = 0
     @State private var cuts: [Cut] = []
     @State private var selectedCut: Cut.ID?
+    @State private var crop: CropRect?
+    @State private var cropAspect: CropAspect = .free
+    @State private var pictureSize = CGSize(width: 9, height: 16)
+    @State private var fps: Double?
+    @AppStorage("timeUnit") private var unit: TimeUnit = .time
     @State private var settings = ConversionSettings()
     @State private var tool: Tool = .speed
     @State private var confirmDelete = false
@@ -35,15 +41,16 @@ struct EditorView: View {
             if let asset, duration > 0 {
                 transport
                 TrimTimeline(asset: asset, duration: duration, start: $trimStart, end: $trimEnd, cuts: $cuts,
-                             selectedCut: $selectedCut, current: current, onSeek: seek)
+                             selectedCut: $selectedCut, current: current, clock: clock, onSeek: seek)
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
             }
             ToolPanel(tool: tool, settings: $settings, canDeleteOriginal: clip.asset != nil,
-                      cuts: $cuts, selectedCut: $selectedCut, removePart: removePartAtPlayhead)
+                      cuts: $cuts, selectedCut: $selectedCut, removePart: removePartAtPlayhead,
+                      crop: $crop, cropAspect: $cropAspect, pictureSize: pictureSize)
                 .frame(height: 64)
                 .padding(.top, 10)
-            ToolBar(tool: $tool, settings: settings, cutCount: cuts.count)
+            ToolBar(tool: $tool, settings: settings, cutCount: cuts.count, cropped: crop != nil)
         }
         .background(Color.black.ignoresSafeArea())
         .overlay { if let job { ExportOverlay(job: job, close: { self.job = nil }, finish: { dismiss() }) } }
@@ -126,6 +133,13 @@ struct EditorView: View {
             if asset != nil {
                 PlayerSurface(player: player)
                     .aspectRatio(aspect, contentMode: .fit)
+                    .overlay {
+                        if tool == .crop || crop != nil {
+                            CropOverlay(crop: Binding(get: { crop ?? .full }, set: { crop = $0.isFull ? nil : $0 }),
+                                        aspect: cropAspect.ratio, pictureSize: pictureSize,
+                                        editing: tool == .crop, handleSize: 30)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay {
                         Image(systemName: "play.fill")
@@ -133,13 +147,13 @@ struct EditorView: View {
                             .foregroundStyle(.white)
                             .frame(width: 72, height: 72)
                             .background(.ultraThinMaterial, in: Circle())
-                            .opacity(playing ? 0 : 1)
+                            .opacity(playing || tool == .crop ? 0 : 1)
                             .scaleEffect(playing ? 0.8 : 1)
                             .animation(.easeOut(duration: 0.2), value: playing)
                             .allowsHitTesting(false)
                     }
-                    .onTapGesture(perform: togglePlay)
-                    .padding(.horizontal, 16)
+                    .onTapGesture { if tool != .crop { togglePlay() } }
+                    .padding(.horizontal, tool == .crop ? 28 : 16)
             } else if let loadError {
                 ContentUnavailableView("Couldn't Open the Video", systemImage: "exclamationmark.triangle",
                                        description: Text(loadError))
@@ -149,25 +163,64 @@ struct EditorView: View {
         }
     }
 
+    private var clock: FrameClock { FrameClock(fps: fps) }
+
     private var transport: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 4) {
+            Button { step(-1) } label: {
+                Image(systemName: "backward.frame.fill").frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Previous frame")
             Button(action: togglePlay) {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 36, height: 36)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .foregroundStyle(.white)
             .accessibilityLabel(playing ? "Pause" : "Play")
-            Text(TimeFormat.string(current))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.white)
+            Button { step(1) } label: {
+                Image(systemName: "forward.frame.fill").frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Next frame")
+
+            // Tap to switch between a time, a frame number and a timecode
+            Button {
+                let all = TimeUnit.allCases
+                unit = all[(all.firstIndex(of: unit)! + 1) % all.count]
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(clock.format(current, unit))
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .contentTransition(.numericText())
+                    Text(unit == .frames ? "frame · \(TimeFormat.precise(current))" : "frame \(clock.frame(at: current))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+                .padding(.leading, 6)
+            }
+            .accessibilityHint("Switches between time, frames and timecode")
             Spacer()
-            Text("\(TimeFormat.string(trimStart)) – \(TimeFormat.string(trimEnd))")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.55))
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("\(clock.format(trimStart, unit)) – \(clock.format(trimEnd, unit))")
+                    .font(.caption.monospacedDigit())
+                Text(unit.label)
+                    .font(.caption2)
+            }
+            .foregroundStyle(.white.opacity(0.55))
         }
-        .padding(.horizontal, 16)
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+    }
+
+    private func step(_ frames: Int) {
+        player.pause()
+        player.currentItem?.step(byCount: frames)
+        // The time observer only reports while playing, so read the new time once the step lands
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            current = player.currentTime().seconds
+        }
     }
 
     private var keptLength: Double {
@@ -208,6 +261,8 @@ struct EditorView: View {
                 let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
                 let box = CGRect(origin: .zero, size: size).applying(transform)
                 if box.height != 0 { aspect = abs(box.width / box.height) }
+                pictureSize = CGSize(width: abs(box.width), height: abs(box.height))
+                fps = Double(try await track.load(.nominalFrameRate))
             }
             duration = length
             trimEnd = length
@@ -245,6 +300,10 @@ struct EditorView: View {
                 tool = .cut
                 seek(length * 0.5)
             }
+            if args.contains("-LegbreakCrop") {
+                crop = CropRect(x: 0.12, y: 0.1, width: 0.62, height: 0.78)
+                tool = .crop
+            }
             if args.contains("-LegbreakAutoExport") { startExport() }
             #endif
         } catch {
@@ -257,7 +316,8 @@ struct EditorView: View {
         player.pause()
         withAnimation(.spring(duration: 0.35)) {
             job = library.export(clip, asset: asset, settings: settings,
-                                 trimStart: trimStart, trimEnd: trimEnd >= duration - 0.01 ? nil : trimEnd, cuts: cuts)
+                                 trimStart: trimStart, trimEnd: trimEnd >= duration - 0.01 ? nil : trimEnd, cuts: cuts,
+                                 crop: crop)
         }
     }
 
@@ -284,12 +344,13 @@ struct EditorView: View {
 // MARK: - Tools
 
 enum Tool: String, CaseIterable, Identifiable {
-    case cut, speed, format, size, sound, quality, more
+    case cut, crop, speed, format, size, sound, quality, more
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
         case .cut: return "scissors"
+        case .crop: return "crop"
         case .speed: return "gauge.with.dots.needle.67percent"
         case .format: return "film"
         case .size: return "arrow.up.left.and.arrow.down.right"
@@ -300,8 +361,9 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 
     /// What the tool bar shows under the icon: the current value when it isn't the default.
-    func label(for s: ConversionSettings, cuts: Int = 0) -> String {
+    func label(for s: ConversionSettings, cuts: Int = 0, cropped: Bool = false) -> String {
         switch self {
+        case .crop: return cropped ? "Cropped" : "Crop"
         case .cut: return cuts == 0 ? "Cut" : "\(cuts) Cut\(cuts == 1 ? "" : "s")"
         case .speed: return s.speed == 1 ? "Speed" : FFmpegCommand.num(s.speed) + "×"
         case .format: return s.format.label
@@ -322,6 +384,7 @@ private struct ToolBar: View {
     @Binding var tool: Tool
     let settings: ConversionSettings
     let cutCount: Int
+    let cropped: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -333,7 +396,7 @@ private struct ToolBar: View {
                         Image(systemName: t == .sound && (settings.removeAudio || settings.format == .gif) ? "speaker.slash" : t.symbol)
                             .font(.system(size: 19, weight: .medium))
                             .frame(height: 22)
-                        Text(t.label(for: settings, cuts: cutCount))
+                        Text(t.label(for: settings, cuts: cutCount, cropped: cropped))
                             .font(.caption2.weight(.medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -345,7 +408,7 @@ private struct ToolBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(t.rawValue.capitalized)
-                .accessibilityValue(t.label(for: settings, cuts: cutCount))
+                .accessibilityValue(t.label(for: settings, cuts: cutCount, cropped: cropped))
                 .accessibilityAddTraits(tool == t ? .isSelected : [])
             }
         }
@@ -362,6 +425,9 @@ private struct ToolPanel: View {
     @Binding var cuts: [Cut]
     @Binding var selectedCut: Cut.ID?
     var removePart: () -> Void
+    @Binding var crop: CropRect?
+    @Binding var cropAspect: CropAspect
+    let pictureSize: CGSize
     @Environment(Library.self) private var library
 
     var body: some View {
@@ -380,6 +446,21 @@ private struct ToolPanel: View {
     @ViewBuilder
     private var chips: some View {
         switch tool {
+        case .crop:
+            ForEach(CropAspect.allCases) { a in
+                Chip(a.rawValue, selected: cropAspect == a) {
+                    cropAspect = a
+                    if let ratio = a.ratio {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            crop = CropRect.centered(aspect: ratio, in: (Double(pictureSize.width), Double(pictureSize.height)))
+                        }
+                    }
+                }
+            }
+            Chip("Reset", symbol: "arrow.uturn.backward", selected: false) {
+                withAnimation(.snappy(duration: 0.2)) { crop = nil; cropAspect = .free }
+            }
+            .disabled(crop == nil)
         case .cut:
             Chip("Remove Part", symbol: "scissors", selected: false, action: removePart)
             if let id = selectedCut, cuts.contains(where: { $0.id == id }) {
