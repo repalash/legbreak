@@ -12,6 +12,7 @@ struct Case {
     let end: Double?
     let media: MediaInfo
     var cuts: [Cut] = []
+    var crop: CropRect? = nil
     let change: (inout ConversionSettings) -> Void
 }
 
@@ -49,6 +50,11 @@ var cases: [Case] = [
     Case(name: "cut-edge-is-trim", input: "aac", start: 0, end: nil, media: aac, cuts: [Cut(start: 0, end: 1)]) { _ in },
     Case(name: "cut-gif", input: "aac", start: 0, end: 4, media: aac, cuts: [Cut(start: 1, end: 2)]) { $0.format = .gif; $0.maxHeight = 240 },
     Case(name: "cut-silent-source", input: "silent", start: 0, end: nil, media: silent, cuts: [Cut(start: 2, end: 4)]) { _ in },
+    Case(name: "crop-half", input: "aac", start: 0, end: nil, media: aac, crop: CropRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)) { _ in },
+    Case(name: "crop-half-copy-reencodes", input: "aac", start: 0, end: nil, media: aac,
+         crop: CropRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)) { $0.codec = .copy },
+    Case(name: "crop-half+cut+gif", input: "aac", start: 0, end: 4, media: aac, cuts: [Cut(start: 1, end: 2)],
+         crop: CropRect(x: 0, y: 0, width: 0.5, height: 0.5)) { $0.format = .gif },
     Case(name: "cut-noaudio-hevc", input: "aac", start: 0, end: nil, media: aac, cuts: [Cut(start: 1, end: 2)]) {
         $0.removeAudio = true; $0.codec = .hevc
     },
@@ -62,7 +68,7 @@ for c in cases {
     c.change(&settings)
     let ext = settings.format.rawValue
     let spec = JobSpec(input: URL(fileURLWithPath: "/IN/\(c.input).mov"), output: URL(fileURLWithPath: "/OUT/out.\(ext)"),
-                       settings: settings, trimStart: c.start, trimEnd: c.end, media: c.media, cuts: c.cuts)
+                       settings: settings, trimStart: c.start, trimEnd: c.end, media: c.media, cuts: c.cuts, crop: c.crop)
     let args = FFmpegCommand.arguments(spec)
     let json = String(data: try! JSONSerialization.data(withJSONObject: args), encoding: .utf8)!
     let expected = FFmpegCommand.expectedDuration(spec).map { String($0) } ?? "-"

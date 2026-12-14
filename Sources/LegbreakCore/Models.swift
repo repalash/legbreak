@@ -142,6 +142,13 @@ public enum TimeFormat {
         return h > 0 ? String(format: "%d:%02d:%04.1f", h, m, s) : String(format: "%d:%04.1f", m, s)
     }
 
+    /// To the millisecond, for frame-accurate work: "1:05.433", "1:02:05.000".
+    public static func precise(_ t: Double) -> String {
+        let ms = Int((max(0, t) * 1000).rounded())
+        let h = ms / 3_600_000, m = ms / 60_000 % 60, s = ms / 1000 % 60, rest = ms % 1000
+        return h > 0 ? String(format: "%d:%02d:%02d.%03d", h, m, s, rest) : String(format: "%d:%02d.%03d", m, s, rest)
+    }
+
     /// Short form for badges: "0:42", "12:05", "1:02:05".
     public static func short(_ t: Double) -> String {
         let whole = Int(max(0, t).rounded())
@@ -213,5 +220,111 @@ public enum Timeline {
     /// The removed part containing `t`, if any.
     public static func cut(at t: Double, in cuts: [Cut]) -> Cut? {
         cuts.first { t >= $0.start && t < $0.end }
+    }
+}
+
+/// How times are shown and typed: as a time, a frame number, or a timecode (hh:mm:ss:ff).
+public enum TimeUnit: String, CaseIterable, Identifiable, Codable, Sendable {
+    case time, frames, timecode
+    public var id: String { rawValue }
+    public var label: String {
+        switch self {
+        case .time: return "Time"
+        case .frames: return "Frames"
+        case .timecode: return "Timecode"
+        }
+    }
+}
+
+/// Frame numbers and timecodes at a video's frame rate. Frame 0 starts at 0 s.
+public struct FrameClock: Hashable, Sendable {
+    public let fps: Double
+
+    public init(fps: Double?) {
+        self.fps = (fps ?? 0) > 0 ? fps! : 30
+    }
+
+    /// The frame showing at time `t`.
+    public func frame(at t: Double) -> Int { Int((max(0, t) * fps + 1e-6).rounded(.down)) }
+
+    /// The time frame `n` starts.
+    public func time(ofFrame n: Int) -> Double { Double(max(0, n)) / fps }
+
+    /// "00:01:05:12": hours, minutes, seconds and the frame within the second.
+    public func timecode(_ t: Double) -> String {
+        let perSecond = max(1, Int(fps.rounded()))
+        let n = frame(at: t)
+        let seconds = n / perSecond
+        return String(format: "%02d:%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60, n % perSecond)
+    }
+
+    public func format(_ t: Double, _ unit: TimeUnit) -> String {
+        switch unit {
+        case .time: return TimeFormat.precise(t)
+        case .frames: return "\(frame(at: t))"
+        case .timecode: return timecode(t)
+        }
+    }
+
+    /// Reads what was typed in that unit. Times accept "75", "1:15.5" or "0:01:15";
+    /// timecodes "05:13" (seconds and frames) up to "00:00:05:13".
+    public func parse(_ text: String, _ unit: TimeUnit) -> Double? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        switch unit {
+        case .time:
+            return TimeFormat.parse(text)
+        case .frames:
+            guard let n = Int(text), n >= 0 else { return nil }
+            return time(ofFrame: n)
+        case .timecode:
+            let parts = text.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+            guard (2...4).contains(parts.count), parts.allSatisfy({ $0 != nil && $0! >= 0 }) else { return nil }
+            let values = parts.map { $0! }
+            let frames = values.last!
+            let seconds = values.dropLast().reduce(0) { $0 * 60 + $1 }
+            return time(ofFrame: seconds * max(1, Int(fps.rounded())) + frames)
+        }
+    }
+}
+
+/// The part of the picture to keep, as fractions (0...1) of the upright frame, from the top left.
+public struct CropRect: Codable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public static let full = CropRect(x: 0, y: 0, width: 1, height: 1)
+    public static let minimumSize = 0.05
+
+    /// Whether it keeps (almost) the whole picture.
+    public var isFull: Bool { x < 0.001 && y < 0.001 && width > 0.999 && height > 0.999 }
+
+    /// Kept inside the frame and no smaller than the minimum.
+    public var clamped: CropRect {
+        let w = min(1, max(Self.minimumSize, width)), h = min(1, max(Self.minimumSize, height))
+        return CropRect(x: min(max(0, x), 1 - w), y: min(max(0, y), 1 - h), width: w, height: h)
+    }
+
+    /// The largest centered crop with this aspect ratio (width ÷ height, in pixels) for a picture of `size`.
+    public static func centered(aspect: Double, in size: (width: Double, height: Double)) -> CropRect {
+        guard aspect > 0, size.width > 0, size.height > 0 else { return .full }
+        var w = 1.0, h = (size.width / aspect) / size.height
+        if h > 1 { h = 1; w = (size.height * aspect) / size.width }
+        return CropRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
+    }
+
+    /// The crop in pixels for a picture of that size, with even sides as video encoders need.
+    public func pixels(width W: Int, height H: Int) -> (x: Int, y: Int, width: Int, height: Int) {
+        let w = max(2, Int(Double(W) * width / 2) * 2), h = max(2, Int(Double(H) * height / 2) * 2)
+        let px = min(max(0, Int(Double(W) * x)), W - w), py = min(max(0, Int(Double(H) * y)), H - h)
+        return (px, py, w, h)
     }
 }

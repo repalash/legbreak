@@ -9,9 +9,11 @@ public struct JobSpec: Sendable {
     public var media: MediaInfo
     /// Parts to leave out, inside the trimmed range.
     public var cuts: [Cut]
+    /// The part of the picture to keep; nil keeps all of it.
+    public var crop: CropRect?
 
     public init(input: URL, output: URL, settings: ConversionSettings, trimStart: Double = 0,
-                trimEnd: Double? = nil, media: MediaInfo = MediaInfo(), cuts: [Cut] = []) {
+                trimEnd: Double? = nil, media: MediaInfo = MediaInfo(), cuts: [Cut] = [], crop: CropRect? = nil) {
         self.input = input
         self.output = output
         self.settings = settings
@@ -19,6 +21,7 @@ public struct JobSpec: Sendable {
         self.trimEnd = trimEnd
         self.media = media
         self.cuts = cuts
+        self.crop = crop.flatMap { $0.isFull ? nil : $0.clamped }
     }
 
     /// The kept pieces, or nil when the length isn't known yet.
@@ -42,6 +45,9 @@ public enum FFmpegCommand {
     /// Removed parts that only shorten the ends become a plain trim, so the simple, fast command is used.
     /// When parts come out of the middle, copying isn't possible, so it re-encodes with H.264.
     public static func resolved(_ spec: JobSpec) -> JobSpec {
+        var spec = spec
+        // Cropping changes the picture, so it can't be copied as it is
+        if spec.crop != nil, spec.settings.codec == .copy { spec.settings.codec = .h264 }
         guard !spec.cuts.isEmpty, let pieces = spec.pieces, !pieces.isEmpty else { return spec }
         var r = spec
         if pieces.count == 1, let only = pieces.first {
@@ -84,6 +90,11 @@ public enum FFmpegCommand {
         // Video filters
         var chain: [String] = []
         if !copy {
+            if let c = spec.crop {
+                // Fractions of the upright picture, with even sides
+                chain.append("crop=w=trunc(iw*\(num(c.width))/2)*2:h=trunc(ih*\(num(c.height))/2)*2"
+                             + ":x=trunc(iw*\(num(c.x))):y=trunc(ih*\(num(c.y)))")
+            }
             if speed != 1 { chain.append("setpts=PTS/\(num(speed))") }
             if let fps = outputFPS(spec) { chain.append("fps=\(num(fps))") }
             if s.maxHeight > 0 {
@@ -215,6 +226,8 @@ public enum FFmpegCommand {
         var n: [String] = []
         if isCopy(spec.settings), splicedPieces(spec) != nil {
             n.append("Removing parts from the middle needs a re-encode, so this uses H.264.")
+        } else if isCopy(spec.settings), spec.crop != nil {
+            n.append("Cropping needs a re-encode, so this uses H.264.")
         }
         let spec = resolved(spec)
         let s = spec.settings

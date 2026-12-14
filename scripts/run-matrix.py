@@ -59,6 +59,8 @@ for line in open(tsv):
         if name == "default" and "creation_time" not in tags:
             problems.append("metadata should be kept")
         if "scale360" in name and v["height"] != 360: problems.append("height not 360")
+        if "crop-half" in name and (v["width"], v["height"]) != (300, 200):
+            problems.append(f"cropped to {v['width']}x{v['height']}, expected 300x200")
         if "noupscale" in name and v["height"] > 401: problems.append("upscaled")
         if "fps30" in name and v["avg_frame_rate"] != "30/1": problems.append("fps not 30")
         if name == "default" and (v["width"] % 2 or v["height"] % 2): problems.append("odd size")

@@ -193,6 +193,58 @@ final class RemovedPartsTests: XCTestCase {
     }
 }
 
+final class FrameTests: XCTestCase {
+    func testFramesAndTimecodes() {
+        let clock = FrameClock(fps: 30)
+        XCTAssertEqual(clock.frame(at: 0), 0)
+        XCTAssertEqual(clock.frame(at: 5.433), 162)
+        XCTAssertEqual(clock.frame(at: clock.time(ofFrame: 163)), 163, "a frame's start time maps back to it")
+        XCTAssertEqual(clock.timecode(65.5), "00:01:05:15")
+        XCTAssertEqual(clock.format(5.4333, .time), "0:05.433")
+        XCTAssertEqual(clock.format(5.4334, .frames), "163")
+        XCTAssertEqual(clock.format(5.4333, .frames), "162", "just before frame 163 starts")
+        XCTAssertEqual(TimeFormat.precise(3725.25), "1:02:05.250")
+        XCTAssertEqual(FrameClock(fps: nil).fps, 30, "unknown frame rates count at 30 fps")
+    }
+
+    func testParsingEachUnit() {
+        let clock = FrameClock(fps: 60)
+        XCTAssertEqual(clock.parse("1:05.5", .time), 65.5)
+        XCTAssertEqual(clock.parse("120", .frames), 2)
+        XCTAssertNil(clock.parse("1.5", .frames))
+        XCTAssertEqual(clock.parse("00:00:02:30", .timecode), 2.5)
+        XCTAssertEqual(clock.parse("02:30", .timecode), 2.5)
+        XCTAssertNil(clock.parse("2", .timecode))
+    }
+}
+
+final class CropTests: XCTestCase {
+    func testRectHelpers() {
+        XCTAssertTrue(CropRect.full.isFull)
+        let c = CropRect(x: 0.9, y: -0.2, width: 0.5, height: 0.01).clamped
+        XCTAssertEqual(c.x, 0.5); XCTAssertEqual(c.y, 0); XCTAssertEqual(c.height, CropRect.minimumSize)
+        let square = CropRect.centered(aspect: 1, in: (1920, 1080))
+        XCTAssertEqual(square.width * 1920, 1080, accuracy: 0.5)
+        XCTAssertEqual(square.height, 1)
+        let px = CropRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5).pixels(width: 601, height: 401)
+        XCTAssertEqual(px.width % 2, 0); XCTAssertEqual(px.height % 2, 0)
+        XCTAssertEqual(px.width, 300); XCTAssertEqual(px.height, 200)
+    }
+
+    func testCropFilterComesFirstAndForcesReencode() {
+        var settings = ConversionSettings(); settings.codec = .copy; settings.maxHeight = 360
+        let spec = JobSpec(input: URL(fileURLWithPath: "/in/a.mov"), output: URL(fileURLWithPath: "/out/a.mp4"),
+                           settings: settings, media: MediaInfo(duration: 4, frameRate: 30),
+                           crop: CropRect(x: 0.1, y: 0.2, width: 0.5, height: 0.6))
+        let a = FFmpegCommand.arguments(spec)
+        let vf = a[a.firstIndex(of: "-vf")! + 1]
+        XCTAssertTrue(vf.hasPrefix("crop=w=trunc(iw*0.5/2)*2:h=trunc(ih*0.6/2)*2:x=trunc(iw*0.1):y=trunc(ih*0.2)"), vf)
+        XCTAssertTrue(vf.contains("scale="), "resizing applies to the cropped picture")
+        XCTAssertTrue(a.contains("libx264"))
+        XCTAssertNil(JobSpec(input: spec.input, output: spec.output, settings: settings, crop: .full).crop, "a full crop is no crop")
+    }
+}
+
 final class PresetTests: XCTestCase {
     func testPartialSettingsDecode() throws {
         let s = try JSONDecoder().decode(ConversionSettings.self, from: Data(#"{"format":"gif","crf":30}"#.utf8))

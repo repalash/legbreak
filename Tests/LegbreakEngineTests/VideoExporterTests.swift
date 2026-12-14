@@ -199,6 +199,36 @@ final class VideoExporterTests: XCTestCase {
         XCTAssertEqual(CGImageSourceGetCount(source), 20, "2 s kept at 10 fps")
     }
 
+    func testCrop() async throws {
+        let input = try await makeMovie(seconds: 1, width: 320, height: 240)
+        let out = dir.appendingPathComponent("cropped.mp4")
+        var copy = ConversionSettings()
+        copy.codec = .copy   // cropping re-encodes anyway
+        try await VideoExporter.export(ExportRequest(input: input, output: out, settings: copy,
+                                                     crop: CropRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)))
+        let result = try await info(out)
+        XCTAssertEqual(result.size, CGSize(width: 160, height: 120))
+
+        var small = ConversionSettings()
+        small.maxHeight = 60
+        let scaled = dir.appendingPathComponent("cropped-small.mp4")
+        try await VideoExporter.export(ExportRequest(input: input, output: scaled, settings: small,
+                                                     crop: CropRect(x: 0, y: 0, width: 0.5, height: 0.5)))
+        let scaledInfo = try await info(scaled)
+        XCTAssertEqual(scaledInfo.size, CGSize(width: 80, height: 60), "the size limit applies to the cropped picture")
+
+        var gif = ConversionSettings()
+        gif.format = .gif
+        gif.maxHeight = 120
+        let gifOut = dir.appendingPathComponent("cropped.gif")
+        try await VideoExporter.export(ExportRequest(input: input, output: gifOut, settings: gif,
+                                                     crop: CropRect(x: 0.5, y: 0, width: 0.5, height: 1)))
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(gifOut as CFURL, nil))
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        XCTAssertEqual(props?[kCGImagePropertyPixelWidth] as? Int, 80)
+        XCTAssertEqual(props?[kCGImagePropertyPixelHeight] as? Int, 120)
+    }
+
     func testRemovingEverythingIsRejected() async throws {
         let input = try await makeMovie(seconds: 1)
         let out = dir.appendingPathComponent("none.mp4")

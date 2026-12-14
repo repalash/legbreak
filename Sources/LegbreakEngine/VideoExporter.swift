@@ -13,21 +13,24 @@ public struct ExportRequest: @unchecked Sendable {
     public var trimEnd: Double?
     /// Parts to leave out, inside the trimmed range.
     public var cuts: [Cut]
+    /// The part of the picture to keep; nil keeps all of it.
+    public var crop: CropRect?
 
     public init(asset: AVAsset, output: URL, settings: ConversionSettings, trimStart: Double = 0, trimEnd: Double? = nil,
-                cuts: [Cut] = []) {
+                cuts: [Cut] = [], crop: CropRect? = nil) {
         self.asset = asset
         self.output = output
         self.settings = settings
         self.trimStart = trimStart
         self.trimEnd = trimEnd
         self.cuts = cuts
+        self.crop = crop.flatMap { $0.isFull ? nil : $0.clamped }
     }
 
     public init(input: URL, output: URL, settings: ConversionSettings, trimStart: Double = 0, trimEnd: Double? = nil,
-                cuts: [Cut] = []) {
+                cuts: [Cut] = [], crop: CropRect? = nil) {
         self.init(asset: AVURLAsset(url: input), output: output, settings: settings, trimStart: trimStart, trimEnd: trimEnd,
-                  cuts: cuts)
+                  cuts: cuts, crop: crop)
     }
 }
 
@@ -130,7 +133,7 @@ public enum VideoExporter {
                                        toDuration: CMTimeMultiplyByFloat64(total, multiplier: 1 / speed))
         }
 
-        let passthrough = isPassthrough(s, cuts: pieces.count > 1 ? request.cuts : [])
+        let passthrough = isPassthrough(s, cuts: pieces.count > 1 ? request.cuts : []) && request.crop == nil
         let hevc = s.codec == .hevc || s.codec == .hevcHardware
         let preset = passthrough ? AVAssetExportPresetPassthrough
             : hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
@@ -143,9 +146,10 @@ public enum VideoExporter {
         if !passthrough {
             let size = try await sourceVideo.load(.naturalSize)
             let nominal = Double(try await sourceVideo.load(.nominalFrameRate))
-            if s.maxHeight > 0 || s.fps > 0 || speed != 1 {
+            if s.maxHeight > 0 || s.fps > 0 || speed != 1 || request.crop != nil {
                 session.videoComposition = videoComposition(for: video, naturalSize: size, transform: transform,
-                                                            duration: composition.duration, settings: s, sourceFPS: nominal)
+                                                            duration: composition.duration, settings: s, sourceFPS: nominal,
+                                                            crop: request.crop)
             }
         }
         session.audioTimePitchAlgorithm = .spectral   // keeps the pitch when speeding up
@@ -159,16 +163,21 @@ public enum VideoExporter {
         try await run(session, to: request.output, as: fileType, progress: progress)
     }
 
-    /// Scales to the maximum height (never up, both sides even) and sets the frame rate. Speeding up keeps the
-    /// source's frame rate, capped at 60, instead of multiplying it.
+    /// Crops, scales to the maximum height (never up, both sides even) and sets the frame rate. Speeding up keeps
+    /// the source's frame rate, capped at 60, instead of multiplying it.
     static func videoComposition(for track: AVCompositionTrack, naturalSize: CGSize, transform: CGAffineTransform,
-                                 duration: CMTime, settings s: ConversionSettings, sourceFPS: Double) -> AVVideoComposition {
+                                 duration: CMTime, settings s: ConversionSettings, sourceFPS: Double,
+                                 crop: CropRect? = nil) -> AVVideoComposition {
         let box = CGRect(origin: .zero, size: naturalSize).applying(transform)
-        let oriented = CGSize(width: abs(box.width), height: abs(box.height))
+        let upright = CGSize(width: abs(box.width), height: abs(box.height))
+        // The kept part of the upright picture, in pixels
+        let kept = (crop ?? .full).pixels(width: Int(upright.width.rounded()), height: Int(upright.height.rounded()))
+        let keptRect = crop == nil ? CGRect(origin: .zero, size: upright)
+            : CGRect(x: kept.x, y: kept.y, width: kept.width, height: kept.height)
         var scale: CGFloat = 1
-        if s.maxHeight > 0, oriented.height > CGFloat(s.maxHeight) { scale = CGFloat(s.maxHeight) / oriented.height }
+        if s.maxHeight > 0, keptRect.height > CGFloat(s.maxHeight) { scale = CGFloat(s.maxHeight) / keptRect.height }
         let even = { (v: CGFloat) -> CGFloat in max(2, (v * scale / 2).rounded() * 2) }
-        let render = CGSize(width: even(oriented.width), height: even(oriented.height))
+        let render = CGSize(width: even(keptRect.width), height: even(keptRect.height))
 
         let fps = s.fps > 0 ? Double(s.fps) : min(60, sourceFPS > 0 ? sourceFPS.rounded() : 30)
         let composition = AVMutableVideoComposition()
@@ -177,8 +186,8 @@ public enum VideoExporter {
 
         let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
         let placed = transform
-            .concatenating(CGAffineTransform(translationX: -box.minX, y: -box.minY))
-            .concatenating(CGAffineTransform(scaleX: render.width / oriented.width, y: render.height / oriented.height))
+            .concatenating(CGAffineTransform(translationX: -box.minX - keptRect.minX, y: -box.minY - keptRect.minY))
+            .concatenating(CGAffineTransform(scaleX: render.width / keptRect.width, y: render.height / keptRect.height))
         layer.setTransform(placed, at: .zero)
         let instruction = AVMutableVideoCompositionInstruction()
         instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
@@ -242,7 +251,9 @@ public enum VideoExporter {
 
         let generator = AVAssetImageGenerator(asset: request.asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxHeight * 4, height: maxHeight)
+        // Big enough that the cropped part still reaches the maximum height
+        let cropHeight = CGFloat(request.crop?.height ?? 1)
+        generator.maximumSize = CGSize(width: maxHeight / cropHeight * 4, height: maxHeight / cropHeight)
         let tolerance = CMTime(seconds: 0.5 / fps * speed, preferredTimescale: 600)
         generator.requestedTimeToleranceBefore = tolerance
         generator.requestedTimeToleranceAfter = tolerance
@@ -259,7 +270,11 @@ public enum VideoExporter {
         var added = 0
         for await result in generator.images(for: times) {
             try Task.checkCancellation()
-            guard let image = try? result.image else { continue }
+            guard var image = try? result.image else { continue }
+            if let crop = request.crop {
+                let px = crop.pixels(width: image.width, height: image.height)
+                if let cropped = image.cropping(to: CGRect(x: px.x, y: px.y, width: px.width, height: px.height)) { image = cropped }
+            }
             CGImageDestinationAddImage(destination, image, frame)
             added += 1
             progress(Double(added) / Double(count) * 0.95)
