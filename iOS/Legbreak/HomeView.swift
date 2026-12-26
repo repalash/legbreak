@@ -10,6 +10,9 @@ struct HomeView: View {
     @State private var importing = false
     @State private var importError: String?
     @State private var showExports = false
+    @Environment(\.horizontalSizeClass) private var width
+    /// An iPad has room for bigger pictures.
+    private var wide: Bool { width == .regular }
 
     var body: some View {
         NavigationStack {
@@ -92,7 +95,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if let latest = library.assets.first {
-                    LatestCard(asset: latest) { editing = Clip(asset: latest) }
+                    LatestCard(asset: latest, height: wide ? 460 : 250) { editing = Clip(asset: latest) }
                         .padding(.horizontal, 16)
                 }
                 if library.assets.count > 1 {
@@ -100,7 +103,8 @@ struct HomeView: View {
                         Text("Earlier")
                             .font(.title3.weight(.semibold))
                             .padding(.horizontal, 20)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 180), spacing: 10)], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 210 : 104, maximum: wide ? 300 : 180),
+                                                     spacing: wide ? 16 : 10)], spacing: wide ? 16 : 10) {
                             ForEach(library.assets.dropFirst(), id: \.localIdentifier) { asset in
                                 Tile(asset: asset) { editing = Clip(asset: asset) }
                             }
@@ -209,12 +213,13 @@ private struct Welcome: View {
 /// The newest video, big, with an Edit button.
 private struct LatestCard: View {
     let asset: PHAsset
+    let height: CGFloat
     var open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            PhotoImage(asset: asset, size: CGSize(width: 900, height: 900))
-                .frame(height: 250)
+            PhotoImage(asset: asset, size: CGSize(width: height * 4, height: height * 4))
+                .frame(height: height)
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .overlay {
@@ -267,7 +272,7 @@ private struct Tile: View {
         Button(action: open) {
             Color(uiColor: .secondarySystemFill)
                 .aspectRatio(3 / 4, contentMode: .fit)
-                .overlay { PhotoImage(asset: asset, size: CGSize(width: 360, height: 360)) }
+                .overlay { PhotoImage(asset: asset, size: CGSize(width: 640, height: 640)) }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     Text(TimeFormat.short(asset.duration))

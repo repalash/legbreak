@@ -113,6 +113,9 @@ enum Snapshots {
         pretendActive()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
+            NotificationCenter.default.post(name: name, object: window)   // so the toolbar draws as active too
+        }
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         window.setContentSize(size)   // switching layouts may have resized it
         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -152,6 +155,7 @@ final class SnapshotWindow: NSWindow {
     // Draw as the active window: blue buttons, dark text
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
+    override var occlusionState: NSWindow.OcclusionState { .visible }
 }
 
 /// The video frame at the playhead, drawn over the player in snapshots (the player's video layer can't be captured).

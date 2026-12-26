@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
 BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 APP="build/Legbreak.app"
 
@@ -29,6 +29,6 @@ lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/Legbreak"
 rm "${bins[@]}"
 
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
-codesign --force --sign - "$APP"
+cp Resources/AppIcon.icns Resources/Assets.car "$APP/Contents/Resources/"
+codesign --force --options runtime --sign - "$APP"
 echo "Built $APP ($VERSION, build $BUILD, ${archs[*]})"

@@ -147,7 +147,8 @@ struct EditorView: View {
                             .foregroundStyle(.white)
                             .frame(width: 72, height: 72)
                             .background(.ultraThinMaterial, in: Circle())
-                            .opacity(playing || tool == .crop ? 0 : 1)
+                            // Only before the first move: after that it would cover the frame being looked at
+                            .opacity(playing || tool == .crop || current > trimStart + 0.01 ? 0 : 1)
                             .scaleEffect(playing ? 0.8 : 1)
                             .animation(.easeOut(duration: 0.2), value: playing)
                             .allowsHitTesting(false)
@@ -293,6 +294,7 @@ struct EditorView: View {
                 trimEnd = max(trimStart + 0.5, length - 2.2)
                 seek(trimStart + (trimEnd - trimStart) * 0.4)
             }
+            if args.contains("-LegbreakFast") { settings.speed = 2 }
             if args.contains("-LegbreakCuts") {
                 let a = Cut(start: length * 0.32, end: length * 0.42), b = Cut(start: length * 0.6, end: length * 0.68)
                 cuts = [a, b]
@@ -301,7 +303,7 @@ struct EditorView: View {
                 seek(length * 0.5)
             }
             if args.contains("-LegbreakCrop") {
-                crop = CropRect(x: 0.12, y: 0.1, width: 0.62, height: 0.78)
+                crop = CropRect(x: 0.05, y: 0.08, width: 0.9, height: 0.66)
                 tool = .crop
             }
             if args.contains("-LegbreakAutoExport") { startExport() }

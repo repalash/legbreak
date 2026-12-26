@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+### Added
+- **A new icon**: a cricket ball sliced by the app's yellow playhead. A leg break is the ball that turns, and the
+  stitches double as film perforations. It's a layered Liquid Glass icon on iOS and macOS 26, with dark, clear and
+  tinted looks.
+- Bigger pictures on the iPad's home screen.
+- App Store text, a cover and captioned screenshots, in `store/`.
+
+### Fixed
+- Mac: the crop controls no longer cover the frame's corners. They're in a row below the video.
+- The big play button hides once you've moved, so it doesn't cover the frame you're looking at.
+
+## 1.0.0
 
 The first open-source release, renamed from QuickClip to Legbreak.
 

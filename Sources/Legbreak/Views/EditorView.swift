@@ -121,13 +121,22 @@ struct EditorView: View {
         return 16 / 9
     }
 
+    /// The picture, and while cropping its controls below it, where they can't cover the frame's handles.
     private var preview: some View {
+        VStack(spacing: 12) {
+            picture
+            if cropping && !job.isActive { cropBar.transition(.opacity) }
+        }
+    }
+
+    private var picture: some View {
         ZStack {
             if job.inputExists {
                 PlayerView(player: playback.player, onKey: handleKey)
                     .overlay { snapshotPoster }
                     .overlay {
-                        if !playback.isPlaying && duration > 0 && !cropping {
+                        // Only before the first move: after that it would cover the frame being looked at
+                        if !playback.isPlaying && duration > 0 && !cropping && playback.current <= job.trimStart + 0.01 {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 26, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -154,10 +163,7 @@ struct EditorView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if job.inputExists && duration > 0 && !job.isActive { cropButton.padding(10) }
-        }
-        .overlay(alignment: .bottom) {
-            if cropping && !job.isActive { cropBar.padding(12).transition(.opacity.combined(with: .move(edge: .bottom))) }
+            if job.inputExists && duration > 0 && !job.isActive && !cropping { cropButton.padding(10) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.08)))
@@ -173,11 +179,11 @@ struct EditorView: View {
 
     private var cropButton: some View {
         Button {
-            withAnimation(.snappy(duration: 0.2)) { cropping.toggle() }
+            withAnimation(.snappy(duration: 0.2)) { cropping = true }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: cropping ? "checkmark" : "crop")
-                Text(cropping ? "Done" : cropLabel)
+                Image(systemName: "crop")
+                Text(cropLabel)
             }
             .font(.callout.weight(.medium))
             .foregroundStyle(.white)
@@ -187,7 +193,7 @@ struct EditorView: View {
             .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
-        .help(cropping ? "Finish cropping (⌥⌘C)" : "Crop the picture: drag the edges or corners (⌥⌘C)")
+        .help("Crop the picture: drag the edges or corners (⌥⌘C)")
     }
 
     private var cropLabel: String {
@@ -215,12 +221,10 @@ struct EditorView: View {
                 withAnimation(.snappy(duration: 0.2)) { job.crop = nil; cropAspect = .free }
             }
             .disabled(job.crop == nil)
+            Button("Done") { withAnimation(.snappy(duration: 0.2)) { cropping = false } }
+                .buttonStyle(.borderedProminent)
+                .help("Finish cropping (⌥⌘C)")
         }
-        .controlSize(.small)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(.regularMaterial, in: Capsule())
-        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder
