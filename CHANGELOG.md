@@ -7,6 +7,7 @@
   stitches double as film perforations. It's a layered Liquid Glass icon on iOS and macOS 26, with dark, clear and
   tinted looks.
 - Bigger pictures on the iPad's home screen.
+- iPhone and iPad: a `store-legbreak` link, which only opens the app, so an app store can show an Open button.
 - App Store text, a cover and captioned screenshots, in `store/`.
 
 ### Fixed
